@@ -1,35 +1,35 @@
-# numpy로 vector store 구현
+# FAISS 적용
+# embed - faiss - search - topk
 
 import numpy as np
+import faiss
 
 class VectorStore:
-    def __init__(self):
+    def __init__(self, dimension: int):
+        self.dimension = dimension
+        self.index = faiss.IndexFlatIP(dimension)
         self.documents: list[str] = []
-        self.embeddings: np.ndarray | None = None
 
     def add(self, documents: list[str], embeddings: np.ndarray) -> None:
-        self.documents.extend(documents)
+        embeddings = embeddings.astype("float32") # float32 numpy 배열만 지원
 
-        if self.embeddings is None:
-            self.embeddings = embeddings
-        else:
-            self.embeddings = np.vstack([self.embeddings, embeddings])
+        self.index.add(embeddings) # faiss는 벡터(+인덱스)만 저장
+        self.documents.extend(documents) # 문서 따로 저장
 
     def search(self, query_embedding: np.ndarray, top_k: int = 3) -> list[tuple[str, float]]:
-        if self.embeddings is None:
-            return []
+        query_embedding = query_embedding.astype("float32")
+        query_embedding = query_embedding.reshape(1, -1) # (질문 개수, 차원 수)
 
-        similarities = np.dot(self.embeddings, query_embedding)
+        scores, indices = self.index.search(query_embedding, top_k)
 
-        top = np.argsort(similarities)[::-1][:top_k]
+        results = []
 
-        result = []
+        for score, index in zip(scores[0], indices[0]):
+            if index == -1:
+                continue
 
-        for index in top:
             document = self.documents[index]
-            score = similarities[index]
+            results.append((document, float(score)))
 
-            result.append((document, score))
-
-        return result
+        return results
 

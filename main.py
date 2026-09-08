@@ -1,5 +1,5 @@
 from parser import parse_pdf
-from chunker import chunk_text
+from chunker import chunk_text, chunk_by_recursive
 from embedder import Embedder
 from vector_store import VectorStore
 from retriever import Retriever
@@ -13,17 +13,20 @@ def main():
 
     # 2. chunk
     print("Chunking..")
-    chunks = chunk_text(text, chunk_size=500, overlap=100)
+    #chunks = chunk_text(text, chunk_size=150, overlap=20)
+    chunks = chunk_by_recursive(text, chunk_size=500)
     print(f"청크 개수: {len(chunks)}")
 
     # 3. embed
     print("Embedding..")
     embedder = Embedder()
     embeddings = embedder.embed_documents(chunks)
+    print("embedding shape: ", embeddings.shape)
 
     # 4. store
     print("Storing..")
-    vector_store = VectorStore()
+    dimension = embeddings.shape[1]
+    vector_store = VectorStore(dimension=dimension)
     vector_store.add(chunks, embeddings)
 
     # 5. retrieve
