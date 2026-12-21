@@ -1,4 +1,4 @@
-"""규정 문서용 연결 층. chunks.jsonl에 조·항 주소(address)를 붙인다.
+"""규정 문서용 연결 층. chunks.jsonl에 조·항 주소(address)와 참조(references)를 붙인다.
 
 python regulation_links.py data/chunks/Guideline.chunks.jsonl
 python regulation_links.py data/chunks              # 폴더 안의 *.chunks.jsonl
@@ -10,14 +10,30 @@ chunker.py의 범용 결과를 읽어 규정 문서 패턴(제N조, 부칙, 별�
 import argparse
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 ARTICLE = re.compile(r"^제\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
 SUPPLEMENT = re.compile(r"^부\s*칙\s*(.*)$")
 APPENDIX = re.compile(r"^[<\[(〈]?\s*(별표|별지)\s*(\d+)")
+CHAPTER = re.compile(r"^제\s*(\d+)\s*장")
 CIRCLED = re.compile(r"[\u2460-\u2473]")  # ①~⑳
+# 부칙 제목의 출처. "<2019. 3. 28.>"은 이 문서의 개정, "문서이름<날짜>"는 다른 문서의 개정에 따른 부칙
+SUPPLEMENT_SOURCE = re.compile(r"^(?P<document>[^<〈]*?)\s*[<〈](?P<inside>[^>〉]*)[>〉]")
+DATE = re.compile(r"\d{4}\s*\.\s*\d{1,2}\s*\.\s*\d{1,2}\s*\.?")
+
+# 「공공기관의 운영에 관한 법률」(이하 “법”이라 한다) 같은 약칭 정의
+ALIAS_DEFINITION = re.compile(
+    r"「(?P<law>[^」\n]+)」\s*\(\s*이하\s*[“\"']?(?P<alias>[^”\"'\s)]+?)[”\"']?\s*(?:이)?라\s*한다\s*\)")
+# 앞 참조와 이 연결어로만 떨어진 참조는 앞 참조의 법령·조를 물려받는다. "법 제4조 및 제6조"의 제6조
+CHAIN_GAP = re.compile(r"\s*(?:및|와|과|또는|이나|,|·|ㆍ|･|부터|내지)\s*")
+# 「」 없이 쓴 법령명. "산업안전보건법 제10조"를 이 문서의 제10조로 잘못 잇지 않기 위한 것
+BARE_LAW = re.compile(r"([가-힣]{2,}(?:법|법률|시행령|시행규칙))\s*$")
+LOCUS = (r"제\s*(?P<article>\d+)\s*조(?:\s*의\s*(?P<branch>\d+))?"
+         r"(?:\s*제\s*(?P<paragraph>\d+)\s*항)?(?:\s*제\s*(?P<item>\d+)\s*호)?"
+         r"|제\s*(?P<rel_paragraph>\d+)\s*항(?:\s*제\s*(?P<rel_item>\d+)\s*호)?"
+         r"|제\s*(?P<bare_item>\d+)\s*호")
 
 
 def parse_article(heading: str) -> str | None:
@@ -57,6 +73,19 @@ def find_paragraphs(text: str, heading: str | None) -> list[dict]:
             for i, (pos, no) in enumerate(starts)]
 
 
+def parse_supplement(scope: str) -> dict[str, str | None] | None:
+    """부칙 scope의 출처. document가 None이면 이 문서 자신의 개정 부칙이다."""
+    if not scope.startswith("부칙"):
+        return None
+    label = scope[len("부칙"):].strip()
+    source = SUPPLEMENT_SOURCE.match(label)
+    if not source:
+        return {"document": label or None, "date": None}
+    date = DATE.search(source.group("inside"))
+    return {"document": source.group("document").strip() or None,
+            "date": " ".join(date.group().split()) if date else None}
+
+
 def build_address(chunk: dict) -> dict | None:
     path: list[str] = chunk.get("section_path") or []
     heading = path[-1] if path else None
@@ -64,14 +93,209 @@ def build_address(chunk: dict) -> dict | None:
     scope = parse_scope(path, article)
     if scope is None:
         return None
-    return {
+    address: dict = {
         "scope": scope,
         "article": article,
         "paragraphs": find_paragraphs(chunk["text"], heading if article else None),
     }
+    supplement = parse_supplement(scope)
+    if supplement:
+        address["supplement"] = supplement
+    return address
+
+
+def find_aliases(texts: list[str]) -> dict[str, str]:
+    """문서 전체에서 법령 약칭 정의를 모은다. {"법": "공공기관의 운영에 관한 법률"}"""
+    return {m.group("alias"): m.group("law") for text in texts for m in ALIAS_DEFINITION.finditer(text)}
+
+
+def reference_pattern(aliases: list[str]) -> re.Pattern[str]:
+    """[법령 표시] + (별표 | 장 | 조·항·호). 법령 표시가 붙으면 다른 법령의 조문이다."""
+    alias_alt = "|".join(re.escape(a) for a in sorted(aliases, key=len, reverse=True))
+    prefix = (r"(?:「(?P<law>[^」\n]+)」\s*(?:\([^()\n]{0,40}\)\s*)?"  # 「법령명」(이하 …) 제N조
+              r"|(?P<same_law>같은\s*법|동법)\s*"
+              + (rf"|(?<![가-힣])(?P<alias>{alias_alt})\s*" if aliases else "")
+              + r"|(?P<same_article>같은\s*조|동조)\s*"
+              r"|(?P<supplement>부칙)\s*)?")
+    target = (r"(?:(?P<appendix_kind>별표|별지)\s*(?:제\s*)?(?P<appendix>\d+)(?:\s*호)?(?:\s*서식)?"
+              r"|제\s*(?P<chapter>\d+)\s*장"
+              rf"|{LOCUS})")
+    return re.compile(prefix + target)
+
+
+def parse_cite(match: re.Match[str], aliases: dict[str, str]) -> dict:
+    """원문에 적힌 그대로의 위치. 호까지 기록하고, 대상 연결은 resolve_reference가 정한다."""
+    g = match.groupdict()
+    cite: dict = {}
+    if g["law"]:
+        cite["law"] = g["law"].strip()
+    elif g.get("alias"):
+        cite["law"] = aliases[g["alias"]]
+    elif g["same_law"]:
+        cite["same_law"] = True
+    if g["same_article"]:
+        cite["same_article"] = True
+    if g["supplement"]:
+        cite["supplement"] = True
+    if g["appendix"]:
+        cite["appendix"] = f"{g['appendix_kind']}{int(g['appendix'])}"
+    elif g["chapter"]:
+        cite["chapter"] = str(int(g["chapter"]))
+    elif g["article"]:
+        cite["article"] = f"{int(g['article'])}의{int(g['branch'])}" if g["branch"] else str(int(g["article"]))
+    paragraph = g["paragraph"] or g["rel_paragraph"]
+    item = g["item"] or g["rel_item"] or g["bare_item"]
+    if paragraph:
+        cite["paragraph"] = int(paragraph)
+    if item:
+        cite["item"] = int(item)
+    return cite
+
+
+def find_references(text: str, skip_until: int, pattern: re.Pattern[str],
+                    aliases: dict[str, str]) -> list[dict]:
+    """청크 text에서 참조 표현을 찾는다. skip_until 앞(청크 자신의 조 제목)은 참조가 아니다."""
+    refs: list[dict] = []
+    last_law: str | None = None
+    previous: tuple[int, dict] | None = None  # (끝 위치, cite)
+    for match in pattern.finditer(text):
+        start = match.start() + len(match.group()) - len(match.group().lstrip())
+        if start < skip_until:
+            continue
+        cite = parse_cite(match, aliases)
+        has_prefix = any(k in cite for k in ("law", "same_law", "same_article", "supplement"))
+        chained = bool(previous and not has_prefix and CHAIN_GAP.fullmatch(text[previous[0]:start]))
+        bare_law = None if has_prefix or chained else BARE_LAW.search(text[max(0, start - 30):start])
+        if bare_law:
+            cite["law"] = bare_law.group(1)
+        if chained and previous:
+            # 연결어로 이어진 참조: 법령과 (항만 적힌 경우) 조를 앞 참조에서 물려받는다
+            before = previous[1]
+            for key in ("law", "same_article", "supplement"):
+                if key in before:
+                    cite[key] = before[key]
+            if "article" not in cite and "paragraph" in cite and "article" in before:
+                cite["article"] = before["article"]
+            cite["chained"] = True
+        if cite.pop("same_law", False):
+            cite["law"] = last_law or "같은 법"
+        if "law" in cite:
+            last_law = cite["law"]
+        refs.append({"raw": text[start:match.end()], "start": start, "end": match.end(), "cite": cite})
+        previous = (match.end(), cite)
+    return refs
+
+
+class LinkIndex:
+    """주소 → 청크 ID. 같은 조가 여러 청크로 나뉘면 여러 개다."""
+
+    def __init__(self, chunks: list[dict]) -> None:
+        self.articles: dict[tuple[str, str], list[dict]] = defaultdict(list)
+        self.scopes: dict[str, list[str]] = defaultdict(list)
+        self.chapters: dict[str, list[str]] = defaultdict(list)
+        for chunk in chunks:
+            address = chunk.get("address")
+            if not address:
+                continue
+            chunk_id = chunk.get("chunk_id")
+            self.scopes[address["scope"]].append(chunk_id)
+            if address["article"] is not None:
+                self.articles[(address["scope"], address["article"])].append(chunk)
+            if address["scope"] == "본칙":
+                for heading in chunk.get("section_path") or []:
+                    chapter = CHAPTER.match(heading)
+                    if chapter:
+                        self.chapters[str(int(chapter.group(1)))].append(chunk_id)
+                        break
+
+
+def resolve_reference(cite: dict, source: dict | None, index: LinkIndex) -> tuple[str, dict | None, list[str], str | None]:
+    """(type, target, chunk_ids, 연결 실패 사유). 확정할 수 없으면 target은 None이다."""
+    if "law" in cite:
+        return "external", None, [], "external"
+    if "appendix" in cite:
+        ids = index.scopes.get(cite["appendix"], [])
+        return "appendix", ({"scope": cite["appendix"]} if ids else None), ids, None if ids else "not_found"
+    source_scope = source["scope"] if source else None
+    if "chapter" in cite:
+        ids = index.chapters.get(cite["chapter"], [])
+        target = {"scope": "본칙", "chapter": cite["chapter"]} if ids else None
+        return "internal", target, ids, None if ids else "not_found"
+
+    article = cite.get("article")
+    if article is None or cite.get("same_article"):
+        # "제1항", "동조 제1항": 이 청크가 속한 조를 가리킨다
+        if not source or source["article"] is None:
+            return "internal", None, [], "no_context"
+        scope, article = source_scope, source["article"]
+    elif cite.get("supplement"):
+        # "부칙 제2조"는 같은 부칙 안에서만 하나로 정해진다
+        if not source_scope or not source_scope.startswith("부칙"):
+            return "internal", None, [], "ambiguous_supplement"
+        scope = source_scope
+    else:
+        # 부칙 조문의 "제N조"는 본칙 조문이다
+        scope = "본칙"
+
+    candidates = index.articles.get((scope, article), [])
+    if not candidates:
+        return "internal", None, [], "not_found"
+    target: dict = {"scope": scope, "article": article}
+    paragraph = cite.get("paragraph")
+    if paragraph is not None:
+        candidates = [c for c in candidates
+                      if any(p["no"] == paragraph for p in c["address"]["paragraphs"])]
+        if not candidates:
+            # 부칙이 개정 전 항 번호를 가리키는 경우 등. 틀린 항을 넘기지 않는다
+            return "internal", None, [], "paragraph_not_found"
+        target["paragraph"] = paragraph
+    return "internal", target, [c.get("chunk_id") for c in candidates], None
+
+
+def annotate_references(chunks: list[dict]) -> dict[str, int]:
+    stats: Counter[str] = Counter()
+    aliases = find_aliases([c["text"] for c in chunks])
+    pattern = reference_pattern(list(aliases))
+    index = LinkIndex(chunks)
+    for chunk in chunks:
+        path: list[str] = chunk.get("section_path") or []
+        heading = path[-1] if path else ""
+        skip_until = len(heading) if heading and chunk["text"].startswith(heading) else 0
+        address: dict | None = chunk.get("address")
+        supplement = (address or {}).get("supplement")
+        refs = find_references(chunk["text"], skip_until, pattern, aliases)
+        for ref in refs:
+            cite = ref["cite"]
+            plain_article = "article" in cite and not any(
+                k in cite for k in ("law", "supplement", "same_article"))
+            if supplement and supplement["document"] and plain_article:
+                # 다른 문서의 개정에 따른 부칙: 그 안의 "제N조"는 그 문서의 조문이다
+                cite["law"] = supplement["document"]
+            ref_type, target, chunk_ids, reason = resolve_reference(cite, address, index)
+            ref.update(type=ref_type, target=target, chunk_ids=chunk_ids)
+            if reason:
+                ref["unresolved"] = reason
+                stats[f"unresolved_{reason}"] += 1
+            stats[f"ref_{ref_type}"] += 1
+            if supplement and not (target and target.get("scope") == address["scope"]):
+                # 부칙 밖을 가리키는 참조는 그 부칙이 만들어진 시점의 조문을 가리킨다.
+                # 현재 본문과 같은지는 판단하지 않고 시점만 남긴다
+                ref["as_of"] = supplement["date"]
+                stats["as_of_refs"] += 1
+        chunk["references"] = refs
+        stats["references"] += len(refs)
+    stats["aliases"] = len(aliases)
+    return dict(stats)
 
 
 def annotate(chunks: list[dict]) -> dict[str, int]:
+    """주소를 먼저 모두 붙인 뒤 참조를 해석한다. 참조 대상은 다른 청크의 주소이기 때문이다."""
+    stats = annotate_addresses(chunks)
+    stats.update(annotate_references(chunks))
+    return stats
+
+
+def annotate_addresses(chunks: list[dict]) -> dict[str, int]:
     stats: Counter[str] = Counter()
     owners: dict[tuple[str, str], str | None] = {}
     for chunk in chunks:
