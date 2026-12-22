@@ -1,5 +1,5 @@
-"""규정 문서용 연결 층. chunks.jsonl에 조·항 주소(address)와 참조(references)를 붙이고,
-embedding_text의 법령 약칭을 원래 이름으로 바꾼다.
+"""규정 문서용 연결 층. chunks.jsonl에 조·항 주소(address), 참조(references),
+정의 용어(defines, term_uses)를 붙이고, embedding_text의 법령 약칭을 원래 이름으로 바꾼다.
 
 python regulation_links.py data/chunks/Guideline.chunks.jsonl
 python regulation_links.py data/chunks              # 폴더 안의 *.chunks.jsonl
@@ -33,6 +33,29 @@ ALIAS_DEFINITION = re.compile(
 CHAIN_GAP = re.compile(r"\s*(?:및|와|과|또는|이나|,|·|ㆍ|･|부터|내지)\s*")
 # 「」 없이 쓴 법령명. "산업안전보건법 제10조"를 이 문서의 제10조로 잘못 잇지 않기 위한 것
 BARE_LAW = re.compile(r"([가-힣]{2,}(?:법|법률|시행령|시행규칙))\s*$")
+# 정의 문형: “안전관리”란 …을 말한다
+DEFINITION = re.compile(r"[“\"](?P<term>[^”\"\n]{1,40})[”\"]\s*(?:이)?란")
+# 정의 범위의 끝: 다음 호(1.)나 항(①)이 시작하는 줄. 목(가.)은 그 호의 정의에 포함한다
+NEXT_ITEM = re.compile(r"^\s*(?:\d+\.|[\u2460-\u2473])")
+# 용어 바로 뒤에 붙어도 용어를 쓴 것으로 보는 글자(조사, 하다). 그 밖의 한글이 붙으면
+# "안전관리등급"처럼 다른 낱말로 보고 연결하지 않는다
+PARTICLE_START = "은는이가을를의에와과도로으만까부란라처하"
+# 가운뎃점은 문서 안에서도 여러 문자가 섞여 쓰인다(· ㆍ ･ ․ ‧)
+MIDDLE_DOTS = "·ㆍ･․‧"
+
+
+def term_regex(term: str) -> str:
+    """용어를 찾는 정규식. 가운뎃점 문자 차이와 공백 수 차이는 같은 용어로 본다."""
+    parts: list[str] = []
+    for char in term:
+        if char in MIDDLE_DOTS:
+            parts.append(f"[{MIDDLE_DOTS}]")
+        elif char.isspace():
+            if not parts or parts[-1] != r"\s+":
+                parts.append(r"\s+")
+        else:
+            parts.append(re.escape(char))
+    return "".join(parts)
 LOCUS = (r"제\s*(?P<article>\d+)\s*조(?:\s*의\s*(?P<branch>\d+))?"
          r"(?:\s*제\s*(?P<paragraph>\d+)\s*항)?(?:\s*제\s*(?P<item>\d+)\s*호)?"
          r"|제\s*(?P<rel_paragraph>\d+)\s*항(?:\s*제\s*(?P<rel_item>\d+)\s*호)?"
@@ -318,10 +341,70 @@ def expand_abbreviations(chunk: dict) -> int:
     return count
 
 
+def find_definitions(text: str) -> list[dict]:
+    """정의 문장과 그 범위(청크 text 기준). 범위는 정의가 있는 줄부터 다음 호·항 직전까지다."""
+    found: list[dict] = []
+    for match in DEFINITION.finditer(text):
+        start = text.rfind("\n", 0, match.start()) + 1
+        end = text.find("\n", match.end())
+        end = len(text) if end < 0 else end
+        while end < len(text):
+            line_end = text.find("\n", end + 1)
+            line_end = len(text) if line_end < 0 else line_end
+            if NEXT_ITEM.match(text[end + 1:line_end]):
+                break
+            end = line_end
+        found.append({"term": " ".join(match.group("term").split()), "start": start, "end": end})
+    return found
+
+
+def annotate_definitions(chunks: list[dict]) -> dict[str, int]:
+    """defines(이 청크가 정의하는 용어)와 term_uses(이 청크가 쓰는 정의 용어)를 붙인다."""
+    stats: Counter[str] = Counter()
+    owners: dict[str, list[tuple[dict, dict]]] = defaultdict(list)
+    for chunk in chunks:
+        chunk["defines"] = find_definitions(chunk["text"])
+        for definition in chunk["defines"]:
+            owners[definition["term"]].append((chunk, definition))
+    # 같은 용어를 두 곳에서 정의하면 어느 정의를 붙일지 정할 수 없으므로 연결하지 않는다
+    terms = {term: found[0] for term, found in owners.items() if len(found) == 1}
+    stats["defined_terms"] = len(owners)
+    stats["duplicate_terms"] = len(owners) - len(terms)
+    if not terms:
+        for chunk in chunks:
+            chunk["term_uses"] = []
+        return {k: v for k, v in stats.items() if v}
+    # 긴 용어부터 맞춘다: "안전관리 중점기관"을 "안전관리"로 잘못 잇지 않기 위해서다
+    ordered = sorted(terms, key=len, reverse=True)
+    pattern = re.compile(r"(?<![가-힣])(?:"
+                         + "|".join(f"(?P<t{i}>{term_regex(t)})" for i, t in enumerate(ordered)) + ")")
+    for chunk in chunks:
+        uses: dict[str, list[dict]] = {}
+        text = chunk["text"]
+        for match in pattern.finditer(text):
+            term = ordered[int(match.lastgroup[1:])]  # 원문 표기가 달라도 정의된 표기로 모은다
+            owner, definition = terms[term]
+            if owner is chunk:
+                continue
+            following = text[match.end():match.end() + 1]
+            if "가" <= following <= "힣" and following not in PARTICLE_START:
+                stats["compound_skipped"] += 1
+                continue
+            uses.setdefault(term, []).append({"start": match.start(), "end": match.end()})
+        chunk["term_uses"] = [
+            {"term": term, "positions": positions, "chunk_id": terms[term][0].get("chunk_id"),
+             "start": terms[term][1]["start"], "end": terms[term][1]["end"]}
+            for term, positions in uses.items()]
+        stats["term_uses"] += sum(len(p) for p in uses.values())
+        stats["chunks_with_terms"] += bool(uses)
+    return {k: v for k, v in stats.items() if v}
+
+
 def annotate(chunks: list[dict]) -> dict[str, int]:
     """주소를 먼저 모두 붙인 뒤 참조를 해석한다. 참조 대상은 다른 청크의 주소이기 때문이다."""
     stats = annotate_addresses(chunks)
     stats.update(annotate_references(chunks))
+    stats.update(annotate_definitions(chunks))
     return stats
 
 

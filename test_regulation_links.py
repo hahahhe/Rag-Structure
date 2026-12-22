@@ -1,8 +1,8 @@
 """python -m unittest test_regulation_links"""
 import unittest
 
-from regulation_links import (annotate, build_address, find_paragraphs, parse_article, parse_scope,
-                              parse_supplement)
+from regulation_links import (annotate, build_address, find_definitions, find_paragraphs, parse_article,
+                              parse_scope, parse_supplement)
 
 
 def chunk(path: list[str], text: str, parent: str = "p") -> dict:
@@ -181,6 +181,45 @@ class AbbreviationTest(unittest.TestCase):
         chunks = linked([chunk(["제7조(공표)"], "제7조(공표) 「산업안전보건법」 제10조 및 같은 법 제11조에 따른다.")])
         self.assertEqual(chunks[0]["embedding_text"],
                          "제7조(공표) 「산업안전보건법」 제10조 및 「산업안전보건법」 제11조에 따른다.")
+
+
+DEFINITION_TEXT = ("제4조(정의) 이 지침에서 사용하는 용어의 뜻은 다음과 같다.\n"
+                   "1. “안전관리”란 사고를 막는 모든 활동을 말한다.\n"
+                   "2. “안전관리 대상 시설”이란 다음 각 목의 시설을 말한다.\n"
+                   "가. 시설물\n나. 연구실\n"
+                   "3. “전문기관”이란 위탁받은 기관을 말한다.")
+
+
+class DefinitionTest(unittest.TestCase):
+    def test_definition_range_includes_its_sub_items(self) -> None:
+        found = {d["term"]: DEFINITION_TEXT[d["start"]:d["end"]] for d in find_definitions(DEFINITION_TEXT)}
+        self.assertEqual(found["안전관리"], "1. “안전관리”란 사고를 막는 모든 활동을 말한다.")
+        self.assertEqual(found["안전관리 대상 시설"],
+                         "2. “안전관리 대상 시설”이란 다음 각 목의 시설을 말한다.\n가. 시설물\n나. 연구실")
+
+    def test_term_uses_link_to_definition(self) -> None:
+        text = "제9조(점검) 안전관리 대상 시설은 안전관리를 하고 안전관리등급을 받으며 안전관리 책임자를 둔다."
+        chunks = linked([chunk(["제4조(정의)"], DEFINITION_TEXT), chunk(["제9조(점검)"], text)])
+        uses = {u["term"]: u for u in chunks[1]["term_uses"]}
+        # 긴 용어가 먼저 맞고, "안전관리등급"은 다른 낱말로 본다
+        self.assertEqual(sorted(uses), ["안전관리", "안전관리 대상 시설"])
+        self.assertEqual([text[p["start"]:p["end"]] for p in uses["안전관리"]["positions"]], ["안전관리", "안전관리"])
+        self.assertEqual(len(uses["안전관리"]["positions"]), 2)  # "안전관리를", "안전관리 책임자"
+        self.assertEqual(uses["안전관리"]["chunk_id"], "c0")
+        self.assertTrue(DEFINITION_TEXT[uses["안전관리"]["start"]:uses["안전관리"]["end"]].startswith("1. “안전관리”란"))
+        self.assertEqual(chunks[0]["term_uses"], [])  # 정의 청크 자신은 잇지 않는다
+
+    def test_middle_dot_variants_match_same_term(self) -> None:
+        chunks = linked([chunk(["제4조(정의)"], "제4조(정의) “대상 사업·시설”이란 사업장을 말한다."),
+                         chunk(["제9조(점검)"], "제9조(점검) 대상 사업․시설은 점검한다.")])  # U+2024
+        self.assertEqual([u["term"] for u in chunks[1]["term_uses"]], ["대상 사업·시설"])
+
+    def test_duplicate_definition_is_not_linked(self) -> None:
+        chunks = linked([chunk(["제2조(정의)"], "제2조(정의) “기관”이란 공기업을 말한다."),
+                         chunk(["제3조(정의)"], "제3조(정의) “기관”이란 준정부기관을 말한다."),
+                         chunk(["제5조(지정)"], "제5조(지정) 기관은 지정한다.")])
+        self.assertEqual(chunks[2]["term_uses"], [])
+        self.assertEqual(annotate(chunks)["duplicate_terms"], 1)
 
 
 if __name__ == "__main__":
