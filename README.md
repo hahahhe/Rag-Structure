@@ -44,7 +44,7 @@ flowchart TD
 
 첫 실험은 지침의 한 개정본으로 시작한다.
 
-1. 원본 DOCX를 `data/`에 보존한다. `document_parser.py`가 파일명, SHA-256, 크기를 실행 기록에 남긴다. 문서명과 개정일은 문서 본문에서 확인한 값만 기록한다.
+1. 원본 DOCX를 `data/`에 보존한다. `document_parser.py`가 파일명, SHA-256, 크기, 변환 결과의 해시(`parse_id`)를 실행 기록에 남긴다. 문서명과 개정일은 문서 본문에서 확인한 값만 기록한다.
 2. Docling으로 한 번 변환하고, 같은 변환 결과에서 Markdown, HTML, JSON을 내보낸다. 파서는 텍스트를 바꾸지 않는다. 정제는 블록 단계에서만 하고 원문은 Docling JSON에 그대로 남긴다.
 3. Markdown으로 읽기 순서와 표를 눈으로 확인한다.
 4. `clean_blocks.py`가 JSON의 `body`를 순서대로 읽어 공통 블록 형식으로 변환한다. DOCX의 한 문단이 서식별 run(예: 굵은 조 제목과 일반 본문)으로 나뉜 inline 그룹은 블록 하나로 합치고, run별 서식과 문자 위치를 `spans`에 남긴다.
@@ -141,8 +141,9 @@ flowchart TD
 
 ```json
 {
-  "chunk_id": "demo:c0012",
-  "document_id": "demo",
+  "chunk_id": "p1:c0012",
+  "document_id": "<원본 파일 SHA-256>",
+  "parse_id": "p1",
   "source_file": "demo.docx",
   "order": 12,
   "content_type": "text",
@@ -156,15 +157,15 @@ flowchart TD
     "scope": "본칙", "article": "5",
     "paragraphs": [{"no": 1, "start": 11, "end": 28}, {"no": 2, "start": 28, "end": 83}]
   },
-  "parent_id": "demo:s005",
-  "previous_chunk_id": "demo:c0011",
-  "next_chunk_id": "demo:c0013",
+  "parent_id": "p1:s005",
+  "previous_chunk_id": "p1:c0011",
+  "next_chunk_id": "p1:c0013",
 
   "references": [
     {"raw": "제1항", "start": 30, "end": 33, "type": "internal",
      "cite": {"paragraph": 1},
      "target": {"scope": "본칙", "article": "5", "paragraph": 1},
-     "chunk_ids": ["demo:c0012"]},
+     "chunk_ids": ["p1:c0012"]},
     {"raw": "「공공기관의 운영에 관한 법률」 제10조제1항제2호", "start": 43, "end": 71, "type": "external",
      "cite": {"law": "공공기관의 운영에 관한 법률", "article": "10", "paragraph": 1, "item": 2},
      "target": null, "chunk_ids": [], "unresolved": "external"}
@@ -172,9 +173,9 @@ flowchart TD
   "caption": null,
 
   "source": {
-    "block_ids": ["demo:#/groups/7", "demo:#/texts/52"],
-    "ranges": [{"block_id": "demo:#/groups/7", "start": 0, "end": 27},
-               {"block_id": "demo:#/texts/52", "start": 0, "end": 55}]
+    "block_ids": ["p1:#/groups/7", "p1:#/texts/52"],
+    "ranges": [{"block_id": "p1:#/groups/7", "start": 0, "end": 27},
+               {"block_id": "p1:#/texts/52", "start": 0, "end": 55}]
   }
 }
 ```
@@ -204,7 +205,9 @@ flowchart TD
 - DB에서는 연결을 별도 테이블(출발 청크, 대상 주소, 유형)로 저장한다. 역참조("이 조항을 인용하는 곳은?")도 같은 테이블로 조회할 수 있다.
 
 **출처 층**
-- `document_id`는 원본 파일의 SHA-256으로 한다. 파서 버전이 바뀌어도 같은 파일이면 같은 ID가 되어 재실행 시 중복을 막는다. 파싱 결과의 차이는 `index_runs`에 기록한다. (현재 구현은 Docling JSON의 해시를 쓰며, 원본 파일 해시로 바꾸는 것은 예정이다.)
+- `document_id`는 원본 파일의 SHA-256이다. 파서 버전이 바뀌어도 같은 파일이면 같은 ID가 되어 재실행 시 중복을 막는다. `clean_blocks.py`가 `document_parser.py`의 실행 기록(`data/runs/<문서>.run.json`)에서 읽는다.
+- `parse_id`는 Docling JSON의 해시다. 키 순서와 들여쓰기를 정규화해서 계산한다. `block_id`, `chunk_id`, `parent_id`는 `document_id`가 아니라 `parse_id`를 앞에 붙인다. 블록 번호(`#/texts/15`)는 Docling이 붙이므로 파서가 바뀌면 같은 번호가 다른 문단을 가리킬 수 있기 때문이다. 같은 파일을 다른 파서로 처리한 결과는 `document_id`가 같고 `parse_id`가 다르다.
+- 실행 기록에도 `parse_id`를 남기고, `clean_blocks.py`는 입력 JSON의 해시와 다르면 멈춘다. 파서를 다시 돌렸는데 기록은 예전 것인 경우에 다른 원본의 ID가 붙는 것을 막는다.
 - `source.ranges`는 `blocks.jsonl`의 블록과 그 `clean_text` 안의 문자 위치를 가리킨다. 블록 하나를 여러 청크로 나누면 구간별 위치를 기록한다. 정제는 공백과 줄바꿈만 바꾸므로 원문 대조는 같은 블록의 `raw_text`로 한다. `raw_text` 위치로 바꾸는 대응표는 예정이다.
 - DOCX에는 페이지와 좌표가 없으므로 페이지 필드는 두지 않는다. 원문 위치는 Docling JSON의 `source_ref`와 문자 위치로 추적한다.
 - `revision.date`처럼 확인할 수 없는 정보는 추정하지 않고 `null`로 둔다.
@@ -213,7 +216,7 @@ flowchart TD
 
 ```json
 {
-  "block_id": "<document_id>:#/groups/0",
+  "block_id": "<parse_id>:#/groups/0",
   "source_ref": "#/groups/0",
   "type": "text",
   "raw_text": "제1조(목적) 이 지침은 …",

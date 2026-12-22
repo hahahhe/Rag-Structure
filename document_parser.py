@@ -10,6 +10,8 @@ from pathlib import Path
 from docling.document_converter import DocumentConverter
 from docling_core.types.doc import DocItemLabel
 
+from clean_blocks import parse_digest
+
 
 # 1. 경로 설정
 SOURCE_FILE = Path("data/Guideline.docx")
@@ -93,6 +95,8 @@ run_record: dict[str, object] = {
     "source_file": SOURCE_FILE.as_posix(),
     "source_sha256": source_sha256,
     "source_bytes": SOURCE_FILE.stat().st_size,
+    # clean_blocks.py가 입력 JSON이 이 실행의 결과인지 확인할 때 쓴다
+    "parse_id": parse_digest(json_output),
     "started_at": started_at,
     "convert_seconds": round(elapsed, 2),
     "versions": {

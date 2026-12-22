@@ -8,7 +8,7 @@ def block(text: str, bold: bool = False, runin: int = 0, kind: str = "text") -> 
     """테스트용 블록. runin > 0이면 앞 runin 글자만 굵은 inline 문단."""
     data = {"type": kind, "original_label": kind, "clean_text": text, "raw_text": text,
             "formatting": {"bold": bold}, "block_id": f"b:{text[:10]}",
-            "document_id": "doc", "source_file": "doc.docx"}
+            "document_id": "doc", "parse_id": "parse", "source_file": "doc.docx"}
     if runin:
         data["formatting"] = {}
         data["spans"] = [{"start": 0, "end": runin, "formatting": {"bold": True}},

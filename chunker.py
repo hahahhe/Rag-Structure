@@ -249,11 +249,11 @@ def source_ranges(pieces: list[Piece]) -> list[dict]:
     return ranges
 
 
-def section_id(document_id: str, path: list[str]) -> str | None:
+def section_id(parse_id: str, path: list[str]) -> str | None:
     if not path:
         return None
     digest = hashlib.sha256("\x1f".join(path).encode("utf-8")).hexdigest()[:16]
-    return f"{document_id}:s{digest}"
+    return f"{parse_id}:s{digest}"
 
 
 def build_chunks(blocks: list[dict], count: TokenCounter,
@@ -266,13 +266,15 @@ def build_chunks(blocks: list[dict], count: TokenCounter,
             body = join_pieces(pieces)
             embed = embedding_text(section.path, body)
             chunks.append({
-                "chunk_id": f"{first['document_id']}:c{len(chunks):04d}",
+                # 청크 번호는 파싱 결과(parse_id)에 따라 달라지므로 문서 ID가 아니라 parse_id에 붙인다
+                "chunk_id": f"{first['parse_id']}:c{len(chunks):04d}",
                 "document_id": first["document_id"],
+                "parse_id": first["parse_id"],
                 "source_file": first["source_file"],
                 "order": len(chunks),
                 "content_type": section.kind,
                 "section_path": section.path,
-                "parent_id": section_id(first["document_id"], section.path),
+                "parent_id": section_id(first["parse_id"], section.path),
                 "previous_chunk_id": None,
                 "next_chunk_id": None,
                 "caption": section.caption,

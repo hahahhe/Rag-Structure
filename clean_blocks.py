@@ -1,8 +1,12 @@
 """Docling JSON -> UTF-8 JSONL. Python 3.10+, 외부 패키지 불필요.
 
 python clean_blocks.py data/parsed/Guideline.json
-python clean_blocks.py data/parsed -o data/cleaned
+python clean_blocks.py data/parsed -o data/cleaned --runs-dir data/runs
 원본 JSON 보관. source_ref는 해당 JSON 내의 위치.
+
+document_id는 원본 파일의 SHA-256으로, document_parser.py의 실행 기록(<문서>.run.json)에서 읽는다.
+parse_id는 Docling JSON의 해시다. source_ref는 Docling이 붙인 번호라 파서가 바뀌면 같은 번호가
+다른 문단을 가리킬 수 있으므로, block_id는 parse_id를 앞에 붙인다.
 """
 import argparse
 import hashlib
@@ -12,6 +16,26 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+
+
+def parse_digest(doc: dict) -> str:
+    """Docling JSON의 해시. 키 순서와 들여쓰기에 영향받지 않도록 정규화해서 계산한다."""
+    canonical = json.dumps(doc, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def load_run(json_path: Path, runs_dir: Path, parse_id: str) -> dict:
+    """입력 JSON을 만든 실행 기록. 기록이 없거나 다른 실행의 것이면 멈춘다."""
+    run_path = runs_dir / f"{json_path.stem}.run.json"
+    if not run_path.is_file():
+        raise ValueError(f"실행 기록이 없습니다: {run_path} (document_parser.py를 먼저 실행)")
+    run: dict = json.loads(run_path.read_text(encoding="utf-8"))
+    if run.get("parse_id") != parse_id:
+        raise ValueError(f"실행 기록의 parse_id가 입력 JSON과 다릅니다: {run_path} "
+                         "(document_parser.py를 다시 실행)")
+    if not run.get("source_sha256"):
+        raise ValueError(f"실행 기록에 source_sha256이 없습니다: {run_path}")
+    return run
 
 
 def clean_text(text: str, label: str = "text") -> str:
@@ -67,10 +91,12 @@ def merge_inline(members: list[dict]) -> tuple[str, list[dict]]:
     return "".join(parts), spans
 
 
-def build_blocks(doc: dict, include_furniture: bool = False) -> tuple[list[dict], dict[str, int]]:
+def build_blocks(doc: dict, document_id: str,
+                 include_furniture: bool = False) -> tuple[list[dict], dict[str, int]]:
     """body.children 순서대로 순회한다.
 
     inline 그룹은 문단 블록 하나로 합치고, 그 밖의 그룹은 경로로만 기록한다.
+    document_id는 원본 파일의 SHA-256이다.
     """
     if not isinstance(doc.get("body", {}).get("children"), list):
         raise ValueError("Docling JSON의 body.children이 필요합니다.")
@@ -79,8 +105,7 @@ def build_blocks(doc: dict, include_furniture: bool = False) -> tuple[list[dict]
              if isinstance(x, dict) and "self_ref" in x}
     origin = doc.get("origin") or {}
     source = origin.get("filename") or doc.get("name", "")
-    digest = hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False,
-                                       separators=(",", ":")).encode()).hexdigest()
+    parse_id = parse_digest(doc)
     stats: Counter[str] = Counter()
     blocks: list[dict] = []
     seen: set[str] = set()
@@ -141,9 +166,10 @@ def build_blocks(doc: dict, include_furniture: bool = False) -> tuple[list[dict]
                 stats["empty_texts"] += 1
             else:
                 block = {
-                    "document_id": digest,
+                    "document_id": document_id,
+                    "parse_id": parse_id,
                     "source_file": source,
-                    "block_id": f"{digest}:{ref}",
+                    "block_id": f"{parse_id}:{ref}",
                     "order": len(blocks),
                     "source_ref": ref,
                     "source_parent": path[-1],
@@ -194,10 +220,11 @@ def build_blocks(doc: dict, include_furniture: bool = False) -> tuple[list[dict]
     return blocks, dict(stats)
 
 
-def process_file(source: Path, output_dir: Path,
+def process_file(source: Path, output_dir: Path, runs_dir: Path,
                  include_furniture: bool = False) -> tuple[Path, dict[str, int]]:
     doc = json.loads(source.read_text(encoding="utf-8-sig"))
-    blocks, stats = build_blocks(doc, include_furniture)
+    run = load_run(source, runs_dir, parse_digest(doc))
+    blocks, stats = build_blocks(doc, run["source_sha256"], include_furniture)
     output_dir.mkdir(parents=True, exist_ok=True)
     dest = output_dir / (source.stem + ".blocks.jsonl")
     with NamedTemporaryFile("w", encoding="utf-8", dir=output_dir, delete=False) as f:
@@ -212,6 +239,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Docling JSON 파일 또는 폴더")
     parser.add_argument("-o", "--output-dir", type=Path, default=Path("data/cleaned"))
+    parser.add_argument("--runs-dir", type=Path, default=Path("data/runs"),
+                        help="document_parser.py의 실행 기록 폴더")
     parser.add_argument("--include-furniture", action="store_true", help="머리말·꼬리말 레이어도 포함")
     args = parser.parse_args()
     files = sorted(args.source.glob("*.json")) if args.source.is_dir() else [args.source]
@@ -220,7 +249,7 @@ def main() -> None:
     failed = 0
     for file in files:
         try:
-            dest, stats = process_file(file, args.output_dir, args.include_furniture)
+            dest, stats = process_file(file, args.output_dir, args.runs_dir, args.include_furniture)
             print(dest, stats)
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
             print(f"처리 실패 [{file}]: {error}")
