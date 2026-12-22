@@ -1,5 +1,5 @@
-pypdf
-sentence-transformers
-numpy
-requests
-faiss-cpu
+# Python 3.11 이상 (hashlib.file_digest). 검증 환경: Python 3.12.16
+# 버전을 고정하는 이유: Docling 버전이 바뀌면 변환 결과와 parse_id가 달라질 수 있다.
+docling==2.159.1
+docling-core==2.110.0
+# 임베딩 토큰 수는 로컬 Ollama(qwen3-embedding:0.6b)를 표준 라이브러리 urllib로 호출해 센다.
