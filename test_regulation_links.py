@@ -155,5 +155,33 @@ class ReferenceTest(unittest.TestCase):
         self.assertEqual(chunks[0]["references"][0]["unresolved"], "ambiguous_supplement")
 
 
+LAW = "공공기관의 운영에 관한 법률"
+PURPOSE = f"제1조(목적) 이 지침은 「{LAW}」(이하 “법”이라 한다) 제15조에 따른다."
+
+
+class AbbreviationTest(unittest.TestCase):
+    def test_alias_is_expanded_only_in_embedding_text(self) -> None:
+        text = "제2조(적용범위) 법 제4조 및 제6조에 따른 방법으로 한다."
+        chunks = linked([chunk(["제1장 총칙", "제1조(목적)"], PURPOSE),
+                         chunk(["제1장 총칙", "제2조(적용범위)"], text)])
+        self.assertEqual(chunks[1]["text"], text)
+        # 연결어 뒤 제6조와 "방법"의 "법"은 그대로다
+        self.assertEqual(chunks[1]["embedding_text"],
+                         f"제1장 총칙\n제2조(적용범위) 「{LAW}」 제4조 및 제6조에 따른 방법으로 한다.")
+        # 정의문의 (이하 "법"이라 한다)는 바꾸지 않는다
+        self.assertEqual(chunks[0]["embedding_text"], f"제1장 총칙\n{PURPOSE}")
+
+    def test_expansion_is_idempotent(self) -> None:
+        chunks = linked([chunk(["제1조(목적)"], PURPOSE), chunk(["제2조(적용)"], "제2조(적용) 법 제4조에 따른다.")])
+        first = chunks[1]["embedding_text"]
+        annotate(chunks)
+        self.assertEqual(chunks[1]["embedding_text"], first)
+
+    def test_same_law_is_expanded(self) -> None:
+        chunks = linked([chunk(["제7조(공표)"], "제7조(공표) 「산업안전보건법」 제10조 및 같은 법 제11조에 따른다.")])
+        self.assertEqual(chunks[0]["embedding_text"],
+                         "제7조(공표) 「산업안전보건법」 제10조 및 「산업안전보건법」 제11조에 따른다.")
+
+
 if __name__ == "__main__":
     unittest.main()

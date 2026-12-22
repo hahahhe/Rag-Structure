@@ -1,4 +1,5 @@
-"""규정 문서용 연결 층. chunks.jsonl에 조·항 주소(address)와 참조(references)를 붙인다.
+"""규정 문서용 연결 층. chunks.jsonl에 조·항 주소(address)와 참조(references)를 붙이고,
+embedding_text의 법령 약칭을 원래 이름으로 바꾼다.
 
 python regulation_links.py data/chunks/Guideline.chunks.jsonl
 python regulation_links.py data/chunks              # 폴더 안의 *.chunks.jsonl
@@ -13,6 +14,8 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+
+from chunker import embedding_text
 
 ARTICLE = re.compile(r"^제\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
 SUPPLEMENT = re.compile(r"^부\s*칙\s*(.*)$")
@@ -131,8 +134,9 @@ def parse_cite(match: re.Match[str], aliases: dict[str, str]) -> dict:
         cite["law"] = g["law"].strip()
     elif g.get("alias"):
         cite["law"] = aliases[g["alias"]]
+        cite["abbreviation"] = g["alias"]  # 원문에 적힌 약칭. embedding_text에서 원래 이름으로 바꾼다
     elif g["same_law"]:
-        cite["same_law"] = True
+        cite["same_law"] = g["same_law"]
     if g["same_article"]:
         cite["same_article"] = True
     if g["supplement"]:
@@ -177,8 +181,11 @@ def find_references(text: str, skip_until: int, pattern: re.Pattern[str],
             if "article" not in cite and "paragraph" in cite and "article" in before:
                 cite["article"] = before["article"]
             cite["chained"] = True
-        if cite.pop("same_law", False):
+        same_law = cite.pop("same_law", None)
+        if same_law:
             cite["law"] = last_law or "같은 법"
+            if last_law:
+                cite["abbreviation"] = same_law
         if "law" in cite:
             last_law = cite["law"]
         refs.append({"raw": text[start:match.end()], "start": start, "end": match.end(), "cite": cite})
@@ -284,8 +291,31 @@ def annotate_references(chunks: list[dict]) -> dict[str, int]:
                 stats["as_of_refs"] += 1
         chunk["references"] = refs
         stats["references"] += len(refs)
+        stats["expanded_abbreviations"] += expand_abbreviations(chunk)
     stats["aliases"] = len(aliases)
     return dict(stats)
+
+
+def expand_abbreviations(chunk: dict) -> int:
+    """embedding_text의 법령 약칭(법, 같은 법)을 「원래 이름」으로 바꾼다. 바꾼 개수를 돌려준다.
+
+    text와 원문은 바꾸지 않는다. 항·참조의 위치와 원문 인용이 text 기준이기 때문이다.
+    문자열 일괄 치환 대신 참조로 찾은 위치에서만 바꾸므로 정의문의 (이하 "법"이라 한다)는 그대로다.
+    chunker가 만든 embedding_text에서 매번 다시 만들므로 여러 번 실행해도 결과가 같다.
+    token_count는 바꾸기 전 값이다.
+    """
+    base = embedding_text(chunk.get("section_path") or [], chunk["text"])
+    offset = len(base) - len(chunk["text"])  # base는 제목 경로 + text 이므로 text 위치에 이만큼 더한다
+    expanded, count = base, 0
+    for ref in sorted(chunk.get("references") or [], key=lambda r: r["start"], reverse=True):
+        abbreviation = ref["cite"].get("abbreviation")
+        if not abbreviation or not ref["raw"].startswith(abbreviation):
+            continue
+        start = offset + ref["start"]
+        expanded = expanded[:start] + f"「{ref['cite']['law']}」" + expanded[start + len(abbreviation):]
+        count += 1
+    chunk["embedding_text"] = expanded
+    return count
 
 
 def annotate(chunks: list[dict]) -> dict[str, int]:
