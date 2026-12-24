@@ -1,8 +1,13 @@
+import json
+import os
+import tempfile
 import unittest
+from pathlib import Path
 
 from embedder import EmbedResult, ModelInfo
-from retriever import (INSTRUCTIONS, build_query_input, check_document_embeddings, embed_query,
-                       resolve_instruction)
+from retriever import (INSTRUCTIONS, Candidate, QueryEmbedding, build_query_input, candidate_label,
+                       check_document_embeddings, display_width, embed_query, fit,
+                       resolve_instruction, search, to_candidate)
 
 MODEL = ModelInfo("fake", "sha256:aaa", 3)
 
@@ -81,6 +86,114 @@ class DocumentEmbeddingsTest(unittest.TestCase):
         for rows in ([("sha256:old", 3, 45)], [("sha256:aaa", 256, 45)], []):
             with self.assertRaisesRegex(ValueError, "다시 임베딩"):
                 check_document_embeddings(FakeConn(rows), MODEL)
+
+
+
+def candidate(regulation: dict | None, path: list[str] | None = None) -> Candidate:
+    return Candidate(1, 0.9, "r", "p:c0000", "d", 0, path or [], "t", "t", {}, regulation)
+
+
+class LabelTest(unittest.TestCase):
+    def test_addresses(self) -> None:
+        cases = [({"scope": "본칙", "article": "5"}, "제5조"),
+                 ({"scope": "본칙", "article": "6의1"}, "제6조의1"),
+                 ({"scope": "부칙 <2019. 3. 28.>", "article": "3"}, "부칙 <2019. 3. 28.> 제3조"),
+                 ({"scope": "별표1"}, "별표1")]
+        for address, label in cases:
+            self.assertEqual(candidate_label(candidate({"address": address})), label)
+
+    def test_without_address(self) -> None:
+        self.assertEqual(candidate_label(candidate(None, ["1장", "개요"])), "개요")
+        self.assertEqual(candidate_label(candidate({"references": []})), "#0")
+
+    def test_fit_counts_korean_as_two(self) -> None:
+        self.assertEqual(display_width("제5조 a"), 7)
+        self.assertEqual(fit("제5조(목적)", 6), "제5조(")
+        self.assertEqual(fit("제5조(목적)", 7), "제5조( ")  # 다음 글자(2칸)가 안 들어가면 공백으로 채운다
+        self.assertEqual(display_width(fit("가나다", 10)), 10)
+
+
+class ToCandidateTest(unittest.TestCase):
+    def test_similarity_from_distance(self) -> None:
+        row = {"distance": 0.25, "run_id": "r", "chunk_id": "c", "document_id": "d", "ord": 3,
+               "section_path": ("A",), "text": "t", "embedding_text": "A\nt", "source": {},
+               "regulation": None}
+        c = to_candidate(2, row)
+        self.assertEqual((c.rank, c.similarity, c.order, c.section_path), (2, 0.75, 3, ["A"]))
+
+
+def query(vector: list[float], digest: str = "sha256:aaa") -> QueryEmbedding:
+    return QueryEmbedding("q", "q", None, vector, ModelInfo("fake", digest, 3), 1, 0.0)
+
+
+@unittest.skipUnless(os.environ.get("RAG_TEST_DSN"), "RAG_TEST_DSN이 없어 DB 테스트를 건너뜁니다")
+class SearchDatabaseTest(unittest.TestCase):
+    SCHEMA = "rag_retriever_test"
+
+    def setUp(self) -> None:
+        import psycopg
+        from loader import SCHEMA_FILE
+        self.conn = psycopg.connect(os.environ["RAG_TEST_DSN"], autocommit=True)
+        self.conn.execute(f"DROP SCHEMA IF EXISTS {self.SCHEMA} CASCADE")
+        self.conn.execute(f"CREATE SCHEMA {self.SCHEMA}")
+        self.conn.execute(f"SET search_path TO {self.SCHEMA}, public")
+        self.conn.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self) -> None:
+        self.conn.execute(f"DROP SCHEMA IF EXISTS {self.SCHEMA} CASCADE")
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def load_run(self, name: str, texts: list[str], vectors: list[list[float]],
+                 digest: str = "sha256:aaa") -> str:
+        from loader import LoadInput, file_sha256, load
+        from test_loader import RUN, make_chunks, make_embeddings
+        chunks = make_chunks()[:len(texts)]
+        for c, text in zip(chunks, texts):
+            c["text"] = text
+            c["embedding_text"] = text
+            c.pop("references", None)
+            c.pop("term_uses", None)
+        embeddings = make_embeddings(chunks, digest)
+        for e, v in zip(embeddings, vectors):
+            e["vector"] = v
+        path = Path(self.tmp.name) / f"{name}.chunks.jsonl"
+        path.write_text("".join(json.dumps(c, ensure_ascii=False) + "\n" for c in chunks), encoding="utf-8")
+        data = LoadInput(path, file_sha256(path), RUN, chunks, embeddings)
+        load(self.conn, data)
+        return data.run_id
+
+    def test_orders_by_similarity(self) -> None:
+        self.load_run("a", ["가", "나"], [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
+        result = search(self.conn, query([1.0, 0.0, 0.0]), k=5)
+        self.assertEqual([(c.rank, c.text, c.similarity) for c in result.candidates],
+                         [(1, "나", 1.0), (2, "가", 0.0)])
+        self.assertEqual(result.searched_vectors, 2)
+
+    def test_only_latest_ready_run(self) -> None:
+        self.load_run("old", ["옛것", "옛것2"], [[1.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+        new = self.load_run("new", ["새것", "새것2"], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        result = search(self.conn, query([1.0, 0.0, 0.0]))
+        self.assertEqual({c.run_id for c in result.candidates}, {new})
+        # 최근 실행이 loading이면 그 실행은 빼고 이전 ready 실행을 쓴다
+        self.conn.execute("UPDATE index_runs SET status = 'loading' WHERE run_id = %s", (new,))
+        result = search(self.conn, query([1.0, 0.0, 0.0]))
+        self.assertEqual([c.text for c in result.candidates], ["옛것", "옛것2"])
+
+    def test_ties_keep_document_order(self) -> None:
+        self.load_run("a", ["첫째", "둘째"], [[1.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+        self.assertEqual([c.text for c in search(self.conn, query([1.0, 0.0, 0.0])).candidates],
+                         ["첫째", "둘째"])
+
+    def test_other_model_is_error(self) -> None:
+        self.load_run("a", ["가"], [[1.0, 0.0, 0.0]])
+        with self.assertRaisesRegex(ValueError, "다시 임베딩"):
+            search(self.conn, query([1.0, 0.0, 0.0], digest="sha256:zzz"))
+
+    def test_k_must_be_positive(self) -> None:
+        with self.assertRaisesRegex(ValueError, "k는"):
+            search(self.conn, query([1.0, 0.0, 0.0]), k=0)
 
 
 if __name__ == "__main__":
