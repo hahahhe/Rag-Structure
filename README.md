@@ -60,8 +60,10 @@ flowchart TD
 | `data/cleaned/<문서>.blocks.jsonl` | 원문·정제 텍스트와 원문 위치 연결 | 구현 |
 | `review.jsonl` | 확인이 필요한 항목과 사유 | 예정 |
 | `data/chunks/<문서>.chunks.jsonl` | 임베딩 직전 청크와 메타데이터 검토 | 구현 (주소·참조는 규정 문서만) |
+| `data/embeddings/<문서>.embeddings.jsonl` | 청크별 벡터와 모델·입력 식별자 | 구현 |
+| `data/runs/<문서>.embed.json` | 임베딩 모델, digest, 차원, 처리·재사용 건수, 토큰 수, 소요 시간 | 구현 |
 
-`data/parsed/`, `data/cleaned/`, `data/runs/`, `data/chunks/`는 스크립트로 다시 만들 수 있으므로 git에서 제외한다.
+`data/parsed/`, `data/cleaned/`, `data/runs/`, `data/chunks/`, `data/embeddings/`는 스크립트로 다시 만들 수 있으므로 git에서 제외한다.
 
 ### 2.2 텍스트 정제
 
@@ -262,6 +264,21 @@ LLM에는 `[검색 결과]`와 `[참조 문맥]`을 구분해 넘긴다. 사용�
 - 첫 배치에서 실제 출력 차원을 확인한다. 0.6B 모델의 기본 1,024차원을 초기 기준으로 제안한다.
 - 배치 입력과 출력 건수를 대조하고 빈 입력, 차원 불일치, 0벡터, NaN 및 무한대를 검사한다. 긴 입력이 조용히 잘리지 않도록 초과 입력을 오류로 처리한다.
 - 모델 태그, 모델 버전 또는 digest, 차원, 입력 구성 방식과 입력 해시를 저장한다. 모델이나 입력이 바뀌면 해당 벡터를 다시 생성한다.
+
+`embedder.py`가 청크의 `embedding_text`를 Ollama `/api/embed`로 배치 임베딩해 `data/embeddings/`에 저장한다. DB 적재(2.6)는 다음 단계에서 이 파일을 읽어 한다. 임베딩 검증과 DB 문제를 분리하고, 앞 단계들처럼 결과를 파일로 확인하기 위해서다.
+
+- **입력**: 청크의 `embedding_text`를 그대로 쓴다(규정 문서는 약칭 치환 후). 문서 쪽에는 지시문을 붙이지 않으므로 질의 지시문을 바꿔도 문서 벡터는 다시 만들 필요가 없다.
+- **호출**: 기본 16건씩 `truncate: false`로 보낸다. 연결 오류만 다시 시도하고 4xx(입력 초과 등)는 바로 실패한다.
+- **검증**: 입력·출력 건수, 빈 입력, 차원(지정하지 않으면 모델의 `embedding_length`), NaN·무한대, 0벡터를 검사한다. 하나라도 실패하면 결과 파일을 쓰지 않아 기존 결과가 그대로 남는다. L2 노름이 1에서 벗어난 벡터 수는 실행 기록에만 남긴다.
+- **재사용**: (`input_hash`, `model_digest`, `dimensions`, `input_format`)이 같은 기존 벡터를 재사용한다. `chunk_id`는 청킹이 바뀌면 다른 내용에 같은 번호가 붙을 수 있어 기준으로 쓰지 않는다. 입력 구성 규칙을 바꾸면 `INPUT_FORMAT` 값을 올린다.
+- **토큰 수**: 청크의 `token_count`는 약칭 치환 전 값이므로, 모델이 실제로 읽은 토큰 수 합계를 실행 기록의 `prompt_tokens`에 남긴다.
+
+| 필드 | 내용 |
+| --- | --- |
+| `chunk_id`, `document_id`, `parse_id` | 청크와 문서 연결 |
+| `model`, `model_digest`, `dimensions` | 모델 태그, Ollama digest, 출력 차원 |
+| `input_format`, `input_hash` | 입력 구성 규칙 버전, `embedding_text`의 SHA-256 |
+| `vector` | 임베딩 벡터(Qwen3-Embedding은 L2 정규화되어 나오므로 코사인과 내적이 같다) |
 
 ### 2.6 PostgreSQL + pgvector
 
