@@ -1,7 +1,7 @@
 """chunks.jsonl + embeddings.jsonl -> PostgreSQL(pgvector).
 
 python loader.py data/chunks/Guideline.chunks.jsonl
-python loader.py data/chunks --dsn "host=localhost port=5433 dbname=rag user=rag"
+python loader.py data/chunks --dsn "host=127.0.0.1 port=5433 dbname=rag user=rag"
 
 - 비밀번호는 PGPASSWORD 환경변수나 pgpass.conf로 받는다. 코드와 명령줄에 남기지 않는다.
 - 한 파일을 트랜잭션 하나로 적재한다. 검증에 실패하면 전부 되돌려 일부만 들어간 상태가 남지 않는다.
@@ -22,7 +22,7 @@ from psycopg.types.json import Jsonb
 from embedder import input_hash
 
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
-DEFAULT_DSN = "host=localhost port=5433 dbname=rag user=rag"
+DEFAULT_DSN = "host=127.0.0.1 port=5433 dbname=rag user=rag"
 REGULATION_KEYS = ("address", "references", "defines", "term_uses")
 
 

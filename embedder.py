@@ -240,7 +240,7 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--dimensions", type=int, default=None, help="생략하면 모델 기본 차원")
     parser.add_argument("--model", default="qwen3-embedding:0.6b")
-    parser.add_argument("--ollama-url", default="http://localhost:11434")
+    parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     args = parser.parse_args()
     files = sorted(args.source.glob("*.chunks.jsonl")) if args.source.is_dir() else [args.source]
     if not files:

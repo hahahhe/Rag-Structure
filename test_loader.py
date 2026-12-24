@@ -1,6 +1,6 @@
 """loader.py 테스트. DB 적재 테스트는 RAG_TEST_DSN이 있을 때만 별도 스키마에서 돈다.
 
-$env:RAG_TEST_DSN = "host=localhost port=5433 dbname=rag user=rag"
+$env:RAG_TEST_DSN = "host=127.0.0.1 port=5433 dbname=rag user=rag"
 """
 import copy
 import json

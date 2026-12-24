@@ -339,7 +339,7 @@ def main() -> None:
     parser.add_argument("-o", "--output-dir", type=Path, default=Path("data/chunks"))
     parser.add_argument("--max-tokens", type=int, default=512, help="제목 경로를 포함한 임베딩 입력 상한")
     parser.add_argument("--model", default="qwen3-embedding:0.6b")
-    parser.add_argument("--ollama-url", default="http://localhost:11434")
+    parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     args = parser.parse_args()
     files = sorted(args.source.glob("*.blocks.jsonl")) if args.source.is_dir() else [args.source]
     if not files:
