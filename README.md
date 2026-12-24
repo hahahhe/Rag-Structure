@@ -282,24 +282,33 @@ LLM에는 `[검색 결과]`와 `[참조 문맥]`을 구분해 넘긴다. 사용�
 
 ### 2.6 PostgreSQL + pgvector
 
-데이터베이스에서 pgvector 확장을 사용할 수 있도록 설치한 뒤 대상 DB에서 활성화한다.
+pgvector가 포함된 PostgreSQL 17을 Docker로 띄운다(`docker-compose.yml`). 로컬에 설치된 PostgreSQL이 5432를 쓰고 있어 5433으로 열고, `127.0.0.1`에만 열어 다른 기기에서 접속할 수 없게 한다. 비밀번호는 파일에 적지 않고 `POSTGRES_PASSWORD` 환경변수로 넘긴다.
 
-```sql
-CREATE EXTENSION IF NOT EXISTS vector;
+```powershell
+$env:POSTGRES_PASSWORD = "<비밀번호>"
+docker compose up -d
+$env:PGPASSWORD = $env:POSTGRES_PASSWORD
+python loader.py data/chunks
 ```
 
-| 테이블 초안 | 저장할 내용 |
-| --- | --- |
-| `documents` | 논리 문서 ID와 제목 |
-| `document_revisions` | 개정본 ID, 원본 경로, 해시, 개정일 |
-| `index_runs` | 개정본, 파서와 정제·분할 설정, 실행 상태 |
-| `chunks` | 실행 ID, 순서, 본문, 임베딩 입력, 원문 위치 및 계층 정보 |
-| `chunk_embeddings` | 청크 ID, 모델 식별자, 입력 해시, 벡터 |
-| `chunk_links` | 출발 청크, 대상 주소 또는 청크, 연결 유형, 원문 표현 |
+`loader.py`가 `schema.sql`을 적용한 뒤 `run.json`, `chunks.jsonl`, `embeddings.jsonl`을 적재한다.
 
-동일한 원본 해시와 처리 설정에 대해 완료된 결과를 재사용한다. 실행별 청크 순번과 청크별 모델·입력 해시 조합에 고유 제약을 두고, 실패한 작업은 검증을 마친 뒤에만 조회 대상으로 전환한다.
+| 테이블 | 키 | 저장할 내용 | 상태 |
+| --- | --- | --- | --- |
+| `documents` | 논리 문서 ID | 문서 제목, 개정본 묶음 | 예정 (`revision` 메타데이터 이후) |
+| `document_revisions` | `document_id`(원본 SHA-256) | 원본 경로, 크기 | 구현 |
+| `index_runs` | `run_id`(청크 파일 SHA-256) | `parse_id`, `run.json`, 청크 수, 상태(`loading`/`ready`) | 구현 |
+| `chunks` | (`run_id`, `chunk_id`) | 순서, 본문, 임베딩 입력, 원문 위치, 계층. 주소·참조·정의는 `regulation` JSONB | 구현 |
+| `chunk_embeddings` | (`run_id`, `chunk_id`, digest, 차원, 입력 형식) | 모델 태그, 입력 해시, 벡터 | 구현 |
+| `chunk_links` | 자동 번호 | 출발·도착 청크, 유형(`reference`/`term_use`), 원문 표현과 위치 | 구현 |
 
-pgvector는 근사 인덱스 없이도 정확 최근접 이웃 검색을 지원한다. 초기에는 벡터 저장과 소규모 정확 검색으로 데이터 연결을 확인한다. 데이터가 늘어나면 정확 검색 결과를 기준으로 HNSW 등의 속도와 검색 누락을 비교한다. 일반 `vector` 타입의 HNSW·IVFFlat 인덱스는 최대 2,000차원이므로 모델을 바꿀 때 출력 차원과 인덱스 호환성을 다시 확인한다.
+- **`run_id`**: `chunk_id`는 `parse_id`에만 묶여 있어 청킹 설정이 바뀌면 다른 내용에 같은 번호가 붙는다. 청크 파일 내용의 해시를 실행 ID로 써서 같은 파일을 다시 적재하면 중복 없이 건너뛰고, 청크가 달라지면 새 실행으로 쌓는다.
+- **벡터 열**: 차원을 고정하지 않은 `vector` 타입으로 두고 `CHECK (vector_dims(embedding) = dimensions)`로 차원을 맞춘다. 다른 차원의 모델도 같은 테이블에 넣을 수 있다.
+- **연결**: 참조는 도착 청크마다 한 행(외부 참조·미해결은 도착 NULL), 정의 용어 사용은 사용 위치마다 한 행으로 펼친다. 원본 항목은 `detail` JSONB에 남긴다.
+- **적재와 검증**: 파일 하나를 트랜잭션 하나로 적재한다. 적재 전에 청크·벡터의 `chunk_id`, `document_id`·`parse_id`, `input_hash`가 서로 맞는지 보고, 적재 후 DB의 청크 수와 해당 모델의 벡터 수, 입력 해시를 다시 확인한 뒤 `ready`로 바꾼다. 실패하면 전부 롤백된다.
+- **재실행**: 같은 청크 파일이면 청크와 연결은 건너뛰고 아직 없는 모델의 벡터만 추가한다.
+
+pgvector는 근사 인덱스 없이도 정확 최근접 이웃 검색을 지원한다. 초기에는 벡터 저장과 소규모 정확 검색으로 데이터 연결을 확인한다. 데이터가 늘어나면 정확 검색 결과를 기준으로 HNSW 등의 속도와 검색 누락을 비교한다. 일반 `vector` 타입의 HNSW·IVFFlat 인덱스는 최대 2,000차원이고 차원이 고정된 열에만 만들 수 있으므로, `((embedding::vector(1024)) vector_cosine_ops) WHERE dimensions = 1024`처럼 차원별 부분 인덱스로 만든다.
 
 ## 3. 첫 실험의 완료 기준
 

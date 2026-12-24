@@ -1,0 +1,29 @@
+# pgvector가 포함된 PostgreSQL 17. 로컬 실험용.
+#
+#   $env:POSTGRES_PASSWORD = "<비밀번호>"   # 처음 한 번, 비밀번호는 파일에 적지 않는다
+#   docker compose up -d
+#
+# - 로컬에 이미 설치된 PostgreSQL 17이 5432를 쓰고 있어 5433으로 연다.
+# - 127.0.0.1에만 열어 같은 네트워크의 다른 기기에서는 접속할 수 없게 한다.
+# - 데이터는 named volume(rag-pgdata)에 남아 컨테이너를 지워도 유지된다.
+#   비밀번호는 volume이 처음 만들어질 때만 적용된다.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: rag-pgvector
+    environment:
+      POSTGRES_DB: rag
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 환경변수를 설정하세요}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - rag-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  rag-pgdata:
