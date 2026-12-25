@@ -5,3 +5,10 @@ docling-core==2.110.0
 # 임베딩 토큰 수는 로컬 Ollama(qwen3-embedding:0.6b)를 표준 라이브러리 urllib로 호출해 센다.
 # PostgreSQL(pgvector) 적재. 벡터는 '[...]' 문자열로 넘기므로 pgvector 파이썬 패키지는 쓰지 않는다.
 psycopg[binary]==3.3.11
+# Reranker(Qwen3-Reranker-0.6B). Docling도 쓰는 패키지지만 이제 우리 코드가 직접 쓰므로 고정한다.
+# Windows의 PyPI torch는 CPU 빌드뿐이라 GPU를 쓰려면 CUDA 빌드를 따로 설치한다(검증 환경: cu132).
+#   pip install torch==2.16.0+cu132 torchvision==0.29.2+cu132 --index-url https://download.pytorch.org/whl/cu132
+# CUDA 빌드로 바꿔도 Docling의 DOCX 변환 결과(parse_id)는 같다(DOCX는 ML 모델을 쓰지 않는다).
+torch==2.16.0
+transformers==5.27.1
+huggingface_hub==2.8.0
