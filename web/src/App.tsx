@@ -1,36 +1,36 @@
-import { useEffect, useState } from 'react'
-import { listDocuments, type DocumentOut } from './api/client'
+import { useState } from 'react'
+import { ask } from './api/client'
+import ChatPanel from './components/ChatPanel'
+import { settle, type Turn } from './turns'
 
-type Loaded =
-  | { status: 'pending' }
-  | { status: 'done'; documents: DocumentOut[] }
-  | { status: 'error'; message: string }
-
-// 2-1: API 연결 확인용 화면. 2-2에서 채팅 화면으로 바꾼다.
+// 대화는 메모리에만 있어 새로고침하면 사라진다(저장은 2차 기능).
 export default function App() {
-  const [state, setState] = useState<Loaded>({ status: 'pending' })
+  const [turns, setTurns] = useState<Turn[]>([])
 
-  useEffect(() => {
-    listDocuments().then(
-      (documents) => setState({ status: 'done', documents }),
-      (error: Error) => setState({ status: 'error', message: error.message }),
+  const request = ({ id, question, documentIds }: Turn) => {
+    ask({ question, document_ids: documentIds }).then(
+      (response) => setTurns((prev) => settle(prev, id, { status: 'done', response })),
+      (error: Error) =>
+        setTurns((prev) => settle(prev, id, { status: 'error', message: error.message })),
     )
-  }, [])
+  }
+
+  const send = (question: string) => {
+    // 문서 선택은 3단계에서 붙인다. 지금은 항상 전체 문서.
+    const turn: Turn = { id: crypto.randomUUID(), question, documentIds: null, status: 'pending' }
+    setTurns((prev) => [...prev, turn])
+    request(turn)
+  }
+
+  const retry = (turn: Turn) => {
+    setTurns((prev) => settle(prev, turn.id, { status: 'pending' }))
+    request(turn)
+  }
 
   return (
     <main>
       <h1>Local Document RAG</h1>
-      {state.status === 'pending' && <p>문서 목록을 불러오는 중…</p>}
-      {state.status === 'error' && <p role="alert">{state.message}</p>}
-      {state.status === 'done' && (
-        <ul>
-          {state.documents.map((d) => (
-            <li key={d.document_id}>
-              {d.name} (청크 {d.chunk_count}개)
-            </li>
-          ))}
-        </ul>
-      )}
+      <ChatPanel turns={turns} onSend={send} onRetry={retry} />
     </main>
   )
 }
