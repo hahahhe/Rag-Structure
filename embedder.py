@@ -165,11 +165,18 @@ def ollama_model_info(model: str, url: str, dimensions: int | None) -> ModelInfo
     return ModelInfo(model, digest, dimensions, version)
 
 
+# Ollama는 num_ctx를 주지 않으면 모델 최대 길이(qwen3-embedding 32,768)만큼 작업 공간을 잡아
+# GPU 메모리를 약 4.6GB 쓴다. 입력 한도(truncate: false라 넘으면 오류)이기도 하다.
+# 가장 긴 청크 425토큰의 약 5배로 잡는다.
+EMBED_NUM_CTX = 2048
+
+
 def ollama_embedder(model: str, url: str, dimensions: int | None = None,
-                    retries: int = 2) -> EmbedFn:
+                    retries: int = 2, num_ctx: int = EMBED_NUM_CTX) -> EmbedFn:
     """/api/embed 배치 호출. 연결 오류만 잠시 쉬었다가 다시 시도하고, 4xx(입력 초과 등)는 바로 실패."""
     def embed(texts: list[str]) -> EmbedResult:
-        payload: dict = {"model": model, "input": texts, "truncate": False}
+        payload: dict = {"model": model, "input": texts, "truncate": False,
+                         "options": {"num_ctx": num_ctx}}
         if dimensions is not None:
             payload["dimensions"] = dimensions
         for attempt in range(retries + 1):
