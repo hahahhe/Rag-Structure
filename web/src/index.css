@@ -17,7 +17,7 @@ main {
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  max-width: 76rem;
+  max-width: 90rem;
   margin: 0 auto;
   padding: 1rem;
 }
@@ -30,7 +30,7 @@ h1 {
 .columns {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 4fr) minmax(0, 3fr);
   grid-template-rows: minmax(0, 1fr);
   gap: 1rem;
   min-height: 0;
@@ -159,4 +159,36 @@ button.link {
   color: var(--accent);
   text-decoration: underline;
   cursor: pointer;
+}
+
+.documents {
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  padding-right: 1rem;
+  font-size: 0.9rem;
+}
+
+.documents ul {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.documents li {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.documents label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.documents label span span {
+  display: block;
+}
+
+.name {
+  overflow-wrap: anywhere;
 }

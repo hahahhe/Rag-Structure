@@ -4,14 +4,16 @@ import AnswerMessage from './AnswerMessage'
 
 type Props = {
   turns: Turn[]
+  blocked: string | null // 보낼 수 없는 이유(문서를 고르지 않음 등)
   selectedId: string | null
   onSelect: (turnId: string, number: number | null) => void
   onSend: (question: string) => void
   onRetry: (turn: Turn) => void
 }
 
-export default function ChatPanel({ turns, selectedId, onSelect, onSend, onRetry }: Props) {
+export default function ChatPanel({ turns, blocked, selectedId, onSelect, onSend, onRetry }: Props) {
   const [draft, setDraft] = useState('')
+  const [tried, setTried] = useState(false) // 막힌 상태에서 보내려 했는지
   const end = useRef<HTMLDivElement>(null)
   const busy = isBusy(turns)
   const canSend = !busy && draft.trim() !== ''
@@ -23,6 +25,11 @@ export default function ChatPanel({ turns, selectedId, onSelect, onSend, onRetry
   const submit = (event?: FormEvent) => {
     event?.preventDefault()
     if (!canSend) return
+    if (blocked) {
+      setTried(true) // 입력한 질문은 남긴다
+      return
+    }
+    setTried(false)
     onSend(draft.trim())
     setDraft('')
   }
@@ -54,6 +61,11 @@ export default function ChatPanel({ turns, selectedId, onSelect, onSend, onRetry
       </div>
       <form onSubmit={submit}>
         <p className="meta">질문마다 따로 답합니다. 이전 대화는 반영되지 않습니다.</p>
+        {tried && blocked && (
+          <p role="alert" className="warning">
+            {blocked}
+          </p>
+        )}
         <textarea
           aria-label="질문"
           placeholder="질문 입력 (Enter 전송, Shift+Enter 줄바꿈)"

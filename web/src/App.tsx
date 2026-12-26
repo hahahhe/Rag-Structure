@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import { ask } from './api/client'
 import ChatPanel from './components/ChatPanel'
+import DocumentList from './components/DocumentList'
 import SourcePanel, { type Selection } from './components/SourcePanel'
+import { blockedReason, type DocumentSelection } from './selection'
 import { settle, type Turn } from './turns'
 
 // 대화는 메모리에만 있어 새로고침하면 사라진다(저장은 2차 기능).
 export default function App() {
   const [turns, setTurns] = useState<Turn[]>([])
   const [selection, setSelection] = useState<Selection | null>(null)
+  const [documentIds, setDocumentIds] = useState<DocumentSelection>(null)
   const selected = turns.find((turn) => turn.id === selection?.turnId)
 
   const request = ({ id, question, documentIds }: Turn) => {
@@ -22,8 +25,8 @@ export default function App() {
   }
 
   const send = (question: string) => {
-    // 문서 선택은 3단계에서 붙인다. 지금은 항상 전체 문서.
-    const turn: Turn = { id: crypto.randomUUID(), question, documentIds: null, status: 'pending' }
+    // 보낼 때의 선택을 대화에 남긴다. 다시 시도는 이 값을 그대로 쓴다.
+    const turn: Turn = { id: crypto.randomUUID(), question, documentIds, status: 'pending' }
     setTurns((prev) => [...prev, turn])
     request(turn)
   }
@@ -37,7 +40,9 @@ export default function App() {
     <main>
       <h1>Local Document RAG</h1>
       <div className="columns">
+        <DocumentList selected={documentIds} onChange={setDocumentIds} />
         <ChatPanel
+          blocked={blockedReason(documentIds)}
           turns={turns}
           selectedId={selection?.turnId ?? null}
           onSelect={(turnId, number) => setSelection({ turnId, number })}
