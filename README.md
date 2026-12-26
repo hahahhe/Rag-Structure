@@ -22,6 +22,7 @@
 ```
 rag/          파이프라인 모듈 (python -m rag.<모듈>로 실행)
 api/          HTTP API (FastAPI)
+web/          화면 (React, TypeScript)
 tests/        단위 테스트
 eval/         검색 확인용 질문 초안
 docs/         기술 문서
@@ -91,6 +92,20 @@ python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 - 처리 방식: Reranker는 서버 시작 때 로드, 질문은 한 번에 하나씩 처리
 - API 명세: `http://127.0.0.1:8000/docs`
 - 접속 범위: 로그인이 없으므로 내 PC(127.0.0.1) 전용
+
+## 화면
+
+API 서버를 켠 상태에서 실행 (`http://127.0.0.1:5173`):
+
+```powershell
+cd web
+npm install
+npm run dev
+```
+
+- 필요 환경: Node.js 22.12 이상
+- API 타입 갱신: `npm run gen:api` (API 서버 실행 필요)
+- 테스트와 빌드 확인: `npm test`, `npm run build`
 
 ## 테스트
 
