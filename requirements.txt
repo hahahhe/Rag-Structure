@@ -12,3 +12,6 @@ psycopg[binary]==3.3.11
 torch==2.16.0
 transformers==5.27.1
 huggingface_hub==2.8.0
+# HTTP API(api/). 테스트의 TestClient는 httpx를 쓰며 위 패키지들과 함께 설치된다.
+fastapi==0.168.5
+uvicorn==0.58.0

@@ -146,7 +146,7 @@ class SearchDatabaseTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def load_run(self, name: str, texts: list[str], vectors: list[list[float]],
-                 digest: str = "sha256:aaa") -> str:
+                 digest: str = "sha256:aaa", document_id: str | None = None) -> str:
         from rag.loader import LoadInput, file_sha256, load
         from tests.test_loader import RUN, make_chunks, make_embeddings
         chunks = make_chunks()[:len(texts)]
@@ -160,7 +160,8 @@ class SearchDatabaseTest(unittest.TestCase):
             e["vector"] = v
         path = Path(self.tmp.name) / f"{name}.chunks.jsonl"
         path.write_text("".join(json.dumps(c, ensure_ascii=False) + "\n" for c in chunks), encoding="utf-8")
-        data = LoadInput(path, file_sha256(path), RUN, chunks, embeddings)
+        run = {**RUN, "source_sha256": document_id} if document_id else RUN
+        data = LoadInput(path, file_sha256(path), run, chunks, embeddings)
         load(self.conn, data)
         return data.run_id
 
@@ -190,6 +191,26 @@ class SearchDatabaseTest(unittest.TestCase):
         self.load_run("a", ["가"], [[1.0, 0.0, 0.0]])
         with self.assertRaisesRegex(ValueError, "다시 임베딩"):
             search(self.conn, query([1.0, 0.0, 0.0], digest="sha256:zzz"))
+
+    def test_document_filter(self) -> None:
+        self.load_run("a", ["가"], [[1.0, 0.0, 0.0]], document_id="doc-a")
+        self.load_run("b", ["나"], [[0.0, 1.0, 0.0]], document_id="doc-b")
+        self.load_run("c", ["다"], [[0.0, 0.0, 1.0]], document_id="doc-c")
+
+        def found(document_ids: list[str] | None) -> list[str]:
+            result = search(self.conn, query([1.0, 0.0, 0.0]), document_ids=document_ids)
+            self.assertEqual(result.searched_vectors, len(result.candidates))
+            return [c.document_id for c in result.candidates]
+
+        self.assertEqual(sorted(found(None)), ["doc-a", "doc-b", "doc-c"])
+        self.assertEqual(found(["doc-b"]), ["doc-b"])  # 더 가까운 다른 문서가 있어도 고른 문서만
+        self.assertEqual(sorted(found(["doc-b", "doc-c"])), ["doc-b", "doc-c"])
+        with self.assertRaisesRegex(ValueError, "선택한 문서"):
+            found(["없는 문서"])
+
+    def test_empty_document_filter_is_error(self) -> None:
+        with self.assertRaisesRegex(ValueError, "하나 이상"):
+            search(self.conn, query([1.0, 0.0, 0.0]), document_ids=[])
 
     def test_k_must_be_positive(self) -> None:
         with self.assertRaisesRegex(ValueError, "k는"):

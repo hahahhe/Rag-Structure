@@ -17,6 +17,7 @@ import json
 import re
 import time
 import urllib.error
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,9 +26,10 @@ from typing import Any, Callable
 import psycopg
 
 from rag.context import CONTEXT_FORMAT, DEFAULT_BUDGET, Context, build_context
-from rag.embedder import INPUT_FORMAT, _request, input_hash, ollama_embedder, ollama_model_info
+from rag.embedder import (INPUT_FORMAT, EmbedFn, ModelInfo, _request, input_hash, ollama_embedder,
+                      ollama_model_info)
 from rag.loader import DEFAULT_DSN
-from rag.reranker import MODEL_NAME, RERANK_FORMAT, QwenReranker, RerankResult, rerank
+from rag.reranker import MODEL_NAME, RERANK_FORMAT, QwenReranker, Reranker, RerankResult, rerank
 from rag.retriever import (DEFAULT_INSTRUCTION, INSTRUCTIONS, QUERY_FORMAT, candidate_label,
                        resolve_instruction, retrieve)
 
@@ -37,7 +39,7 @@ DEFAULT_OUTPUT = Path("data/answers/answers.jsonl")
 PROMPT_FORMAT = "grounded-ko:v1"
 
 NO_ANSWER = "제공된 근거에서 답을 찾을 수 없습니다."
-SYSTEM_PROMPT = f"""너는 제공된 근거 문서만으로 질문에 답하는 도우미다.
+SYSTEM_PROMPT = f"""다음 규칙에 따라 제공된 근거 문서만으로 질문에 답합니다.
 - 근거에 있는 내용만으로 답한다. 근거에 없는 사실을 추측하거나 보태지 않는다.
 - 내용을 쓴 문장 끝에 그 내용이 나온 근거 번호를 [1]처럼 붙인다. 여러 개면 [1][3].
 - 근거에 답이 없으면 정확히 "{NO_ANSWER}"라고만 답한다.
@@ -193,6 +195,22 @@ def generate_answer(question: str, context: Context, chat: ChatFn, model: ChatMo
                   answer_warnings(result, citations, options))
 
 
+def answer_question(question: str, *, dsn: str, embed: EmbedFn, embed_model: ModelInfo, reranker: Reranker,
+                    chat: ChatFn, generator: ChatModel, instruction: str | None, k: int = 20, top_n: int = 5,
+                    budget: int = DEFAULT_BUDGET,
+                    document_ids: Sequence[str] | None = None) -> tuple[Answer, RerankResult]:
+    """검색 → 재정렬 → 근거 구성 → 생성. CLI와 API가 함께 쓴다.
+
+    모델은 호출하는 쪽에서 만들어 넘긴다. 서버가 한 번 올린 Reranker를 다시 쓸 수 있게 하기 위해서다.
+    DB 연결은 검색하는 동안만 연다. document_ids가 None이면 전체 문서에서 찾는다.
+    """
+    with psycopg.connect(dsn) as conn:
+        found = retrieve(conn, question, embed, embed_model, instruction, k, document_ids)
+    reranked = rerank(found, reranker, top_n)
+    context = build_context(reranked, budget)
+    return generate_answer(question, context, chat, generator), reranked
+
+
 # ---------------------------------------------------------------- 기록
 
 def record_row(answer: Answer, reranked: RerankResult, reranker_device: str | None = None) -> dict[str, Any]:
@@ -283,12 +301,11 @@ def main() -> None:
         generator = ollama_chat_model(args.generator, args.ollama_url)
         model = ollama_model_info(args.model, args.ollama_url, None)
         embed = ollama_embedder(args.model, args.ollama_url)
-        with psycopg.connect(args.dsn) as conn:
-            found = retrieve(conn, args.question, embed, model, instruction, args.k)
         reranker = QwenReranker(args.reranker, device=args.device)
-        reranked = rerank(found, reranker, args.top_n)
-        context = build_context(reranked, args.budget)
-        answer = generate_answer(args.question, context, ollama_chat(args.generator, args.ollama_url), generator)
+        answer, reranked = answer_question(
+            args.question, dsn=args.dsn, embed=embed, embed_model=model, reranker=reranker,
+            chat=ollama_chat(args.generator, args.ollama_url), generator=generator,
+            instruction=instruction, k=args.k, top_n=args.top_n, budget=args.budget)
     except (OSError, ValueError, psycopg.Error) as error:
         raise SystemExit(f"답변 실패: {error}")
     print_answer(answer, args.show_context)

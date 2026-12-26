@@ -3,9 +3,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from rag.answer import (DEFAULT_OPTIONS, NO_ANSWER, PROMPT_OVERHEAD, SYSTEM_PROMPT, ChatModel, ChatResult,
-                    append_jsonl, build_messages, check_citations, check_prompt_budget, generate_answer,
+                    answer_question, append_jsonl, build_messages, check_citations, check_prompt_budget,
+                    generate_answer,
                     record_row)
 from rag.context import build_context
 from tests.test_context import candidate, rerank_result
@@ -101,6 +103,30 @@ class GenerateTest(unittest.TestCase):
         limit = DEFAULT_OPTIONS["num_ctx"] - DEFAULT_OPTIONS["num_predict"]
         with self.assertRaisesRegex(ValueError, "잘렸을"):
             generate_answer("q", make_context()[1], FakeChat("답[1]", prompt_tokens=limit), MODEL)
+
+
+class FakeReranker:
+    name, revision = "fake-reranker", "rev"
+
+    def score(self, instruction: str | None, query: str, documents: list[str]) -> list[float]:
+        return [0.1 * i for i in range(1, len(documents) + 1)]  # 뒤 후보일수록 높게: 순위가 뒤집힌다
+
+
+class AnswerQuestionTest(unittest.TestCase):
+    def test_flow(self) -> None:
+        search = make_context(3)[0].search
+        chat = FakeChat("답[1]")
+        with mock.patch("rag.answer.psycopg.connect") as connect, \
+                mock.patch("rag.answer.retrieve", return_value=search) as retrieve:
+            answer, reranked = answer_question(
+                "질문?", dsn="dsn", embed=mock.sentinel.embed, embed_model=mock.sentinel.embed_model,
+                reranker=FakeReranker(), chat=chat, generator=MODEL, instruction=None, k=7, top_n=2,
+                document_ids=["doc-a"])
+        connect.assert_called_once_with("dsn")
+        retrieve.assert_called_once_with(connect.return_value.__enter__.return_value, "질문?", mock.sentinel.embed,
+                                         mock.sentinel.embed_model, None, 7, ["doc-a"])
+        self.assertEqual([s.chunk_id for s in answer.context.sources], ["p:c0003", "p:c0002"])
+        self.assertEqual((reranked.top_n, answer.citations.cited, len(chat.calls)), (2, [1], 1))
 
 
 class RecordTest(unittest.TestCase):

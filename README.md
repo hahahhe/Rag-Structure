@@ -21,6 +21,7 @@
 
 ```
 rag/          파이프라인 모듈 (python -m rag.<모듈>로 실행)
+api/          HTTP API (FastAPI)
 tests/        단위 테스트
 eval/         검색 확인용 질문 초안
 docs/         기술 문서
@@ -78,6 +79,18 @@ python -m rag.answer "날씨가 너무 덥거나 추우면 현장 근로자가 �
 
 - 실행 기록: 질문마다 후보·근거·모델·답변·시간을 `data/answers/answers.jsonl`에 저장 (`--no-save`로 끔)
 - 중간 단계 확인: `rag.retriever`(검색), `rag.reranker`(재정렬), `rag.context`(근거 묶음)
+
+## API 서버
+
+```powershell
+python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+```
+
+- 문서 목록: `GET /api/documents`
+- 질문: `POST /api/ask` (본문: `question`, 선택 `document_ids`. 생략하면 전체 문서)
+- 처리 방식: Reranker는 서버 시작 때 로드, 질문은 한 번에 하나씩 처리
+- API 명세: `http://127.0.0.1:8000/docs`
+- 접속 범위: 로그인이 없으므로 내 PC(127.0.0.1) 전용
 
 ## 테스트
 

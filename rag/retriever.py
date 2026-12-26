@@ -8,11 +8,13 @@ python -m rag.retriever "…" --instruction-text "Given a ..., retrieve ..."
 - 문서와 같은 임베딩 모델·차원을 쓴다. 질문에만 지시문을 붙인다(Qwen3-Embedding 권장 방식).
 - 지시문은 Qwen 권장대로 영어로 쓴다. 질문은 한국어 그대로 둔다.
 - 검색 대상: ready 상태인 실행 중 문서마다 가장 최근 실행, 질문과 같은 모델·차원·입력 형식의 벡터.
+  document_ids를 주면 그 문서들 안에서만 찾는다(생략하면 전체).
 - 코사인 거리로 정확 검색하고 유사도 기준값 없이 항상 K개를 돌려준다(걸러내기는 Reranker가 한다).
 """
 import argparse
 import time
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -134,6 +136,7 @@ WITH latest AS (                    -- 문서마다 가장 최근에 ready가 �
     SELECT DISTINCT ON (document_id) run_id, document_id
     FROM index_runs
     WHERE status = 'ready'
+      AND (%(document_ids)s::text[] IS NULL OR document_id = ANY(%(document_ids)s::text[]))
     ORDER BY document_id, ready_at DESC, run_id
 ), scored AS (
     SELECT e.run_id, e.chunk_id, latest.document_id,
@@ -163,27 +166,37 @@ def to_candidate(rank: int, row: dict[str, Any]) -> Candidate:
                      regulation=row["regulation"])
 
 
-def search(conn: psycopg.Connection, query: QueryEmbedding, k: int = 20) -> SearchResult:
-    """질문 벡터와 가까운 청크 K개. 같은 모델의 문서 벡터가 없으면 ValueError."""
+def search(conn: psycopg.Connection, query: QueryEmbedding, k: int = 20,
+           document_ids: Sequence[str] | None = None) -> SearchResult:
+    """질문 벡터와 가까운 청크 K개. 같은 모델의 문서 벡터가 없으면 ValueError.
+
+    document_ids가 None이면 전체 문서. 빈 목록은 전체로 바꾸지 않고 ValueError로 막는다.
+    """
     if k < 1:
         raise ValueError("k는 1 이상이어야 합니다")
+    if document_ids is not None and not document_ids:
+        raise ValueError("검색할 문서를 하나 이상 골라야 합니다")
     params = {"query": vector_literal(query.vector), "digest": query.model.digest,
-              "dimensions": query.model.dimensions, "input_format": INPUT_FORMAT, "k": k}
+              "dimensions": query.model.dimensions, "input_format": INPUT_FORMAT, "k": k,
+              "document_ids": None if document_ids is None else list(document_ids)}
     started = time.perf_counter()
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(SEARCH_SQL, params).fetchall()
     seconds = round(time.perf_counter() - started, 3)
     if not rows:
         check_document_embeddings(conn, query.model)  # 원인을 알려주는 오류를 낸다
+        if document_ids is not None:
+            raise ValueError("선택한 문서에 검색할 수 있는 벡터가 없습니다")
         raise ValueError(f"입력 형식 {INPUT_FORMAT}의 문서 벡터가 없습니다. 문서를 다시 임베딩·적재하세요.")
     return SearchResult(query, [to_candidate(i, row) for i, row in enumerate(rows, 1)], k,
                         int(rows[0]["searched"]), seconds)
 
 
 def retrieve(conn: psycopg.Connection, question: str, embed: EmbedFn, model: ModelInfo,
-             instruction: str | None = INSTRUCTIONS[DEFAULT_INSTRUCTION], k: int = 20) -> SearchResult:
+             instruction: str | None = INSTRUCTIONS[DEFAULT_INSTRUCTION], k: int = 20,
+             document_ids: Sequence[str] | None = None) -> SearchResult:
     """질문 임베딩(1단계)과 후보 검색(2단계)."""
-    return search(conn, embed_query(question, embed, model, instruction), k)
+    return search(conn, embed_query(question, embed, model, instruction), k, document_ids)
 
 
 # ---------------------------------------------------------------- 출력
