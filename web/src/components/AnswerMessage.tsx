@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { splitCitations } from '../citations'
 import type { Turn } from '../turns'
 
 function Waiting() {
@@ -10,9 +11,15 @@ function Waiting() {
   return <p className="meta">답변을 만드는 중… {seconds}초</p>
 }
 
-type Props = { turn: Turn; busy: boolean; onRetry: () => void }
+type Props = {
+  turn: Turn
+  busy: boolean
+  selected: boolean
+  onRetry: () => void
+  onSelect: (number: number | null) => void // 근거 패널에 이 답변을 띄운다
+}
 
-export default function AnswerMessage({ turn, busy, onRetry }: Props) {
+export default function AnswerMessage({ turn, busy, selected, onRetry, onSelect }: Props) {
   if (turn.status === 'pending') return <Waiting />
   if (turn.status === 'error') {
     return (
@@ -24,10 +31,27 @@ export default function AnswerMessage({ turn, busy, onRetry }: Props) {
       </div>
     )
   }
-  const { answer, warnings, seconds } = turn.response
+  const { answer, warnings, seconds, sources } = turn.response
+  const segments = splitCitations(answer, new Set(sources.map((s) => s.number)))
   return (
     <div>
-      <p className="answer">{answer}</p>
+      <p className="answer">
+        {segments.map((segment, i) =>
+          segment.type === 'text' ? (
+            segment.text
+          ) : (
+            <button
+              key={i}
+              type="button"
+              className="cite"
+              aria-label={`근거 ${segment.number} 보기`}
+              onClick={() => onSelect(segment.number)}
+            >
+              {segment.number}
+            </button>
+          ),
+        )}
+      </p>
       {warnings.map((warning) => (
         <p key={warning} className="warning">
           경고: {warning}
@@ -35,7 +59,10 @@ export default function AnswerMessage({ turn, busy, onRetry }: Props) {
       ))}
       <p className="meta">
         검색 대상: {turn.documentIds === null ? '전체 문서' : `문서 ${turn.documentIds.length}개`} ·{' '}
-        {seconds.total.toFixed(1)}초
+        {seconds.total.toFixed(1)}초 ·{' '}
+        <button type="button" className="link" aria-pressed={selected} onClick={() => onSelect(null)}>
+          근거 {sources.length}개
+        </button>
       </p>
     </div>
   )

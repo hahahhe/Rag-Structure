@@ -5,6 +5,7 @@
   --line: light-dark(#d0d0d0, #444);
   --soft: light-dark(#f0f0f0, #2a2a2a);
   --muted: light-dark(#666, #aaa);
+  --accent: light-dark(#185fa5, #b5d4f4);
 }
 
 body {
@@ -16,7 +17,7 @@ main {
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  max-width: 48rem;
+  max-width: 76rem;
   margin: 0 auto;
   padding: 1rem;
 }
@@ -26,9 +27,17 @@ h1 {
   font-size: 1.25rem;
 }
 
+.columns {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 1rem;
+  min-height: 0;
+}
+
 .chat {
   display: flex;
-  flex: 1;
   flex-direction: column;
   min-height: 0;
 }
@@ -87,4 +96,67 @@ textarea {
 button {
   padding: 0.35rem 1rem;
   font: inherit;
+}
+
+.sources {
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  padding-left: 1rem;
+  font-size: 0.9rem;
+}
+
+h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.source {
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.source.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.chunk {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+details {
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--line);
+}
+
+summary {
+  cursor: pointer;
+}
+
+button.cite {
+  margin: 0 1px;
+  padding: 0 0.35rem;
+  border: 0;
+  border-radius: 4px;
+  background: light-dark(#e6f1fb, #0c447c);
+  color: var(--accent);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
 }

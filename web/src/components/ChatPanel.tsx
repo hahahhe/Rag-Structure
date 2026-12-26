@@ -4,11 +4,13 @@ import AnswerMessage from './AnswerMessage'
 
 type Props = {
   turns: Turn[]
+  selectedId: string | null
+  onSelect: (turnId: string, number: number | null) => void
   onSend: (question: string) => void
   onRetry: (turn: Turn) => void
 }
 
-export default function ChatPanel({ turns, onSend, onRetry }: Props) {
+export default function ChatPanel({ turns, selectedId, onSelect, onSend, onRetry }: Props) {
   const [draft, setDraft] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const busy = isBusy(turns)
@@ -39,7 +41,13 @@ export default function ChatPanel({ turns, onSend, onRetry }: Props) {
         {turns.map((turn) => (
           <article key={turn.id}>
             <p className="question">{turn.question}</p>
-            <AnswerMessage turn={turn} busy={busy} onRetry={() => onRetry(turn)} />
+            <AnswerMessage
+              turn={turn}
+              busy={busy}
+              selected={turn.id === selectedId}
+              onRetry={() => onRetry(turn)}
+              onSelect={(number) => onSelect(turn.id, number)}
+            />
           </article>
         ))}
         <div ref={end} />
