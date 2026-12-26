@@ -1,7 +1,7 @@
 """python -m unittest test_chunker"""
 import unittest
 
-from chunker import Outline, build_chunks, build_sections, heading_shape
+from rag.chunker import Outline, build_chunks, build_sections, heading_shape
 
 
 def block(text: str, bold: bool = False, runin: int = 0, kind: str = "text") -> dict:

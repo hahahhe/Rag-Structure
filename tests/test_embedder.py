@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from embedder import (INPUT_FORMAT, EmbedResult, ModelInfo, embed_chunks, input_hash,
+from rag.embedder import (INPUT_FORMAT, EmbedResult, ModelInfo, embed_chunks, input_hash,
                       load_previous, process_file, validate_batch)
 
 MODEL = ModelInfo("fake", "sha256:aaa", 3)

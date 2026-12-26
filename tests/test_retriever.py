@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from embedder import EmbedResult, ModelInfo
-from retriever import (INSTRUCTIONS, Candidate, QueryEmbedding, build_query_input, candidate_label,
+from rag.embedder import EmbedResult, ModelInfo
+from rag.retriever import (INSTRUCTIONS, Candidate, QueryEmbedding, build_query_input, candidate_label,
                        check_document_embeddings, display_width, embed_query, fit,
                        resolve_instruction, search, to_candidate)
 
@@ -132,7 +132,7 @@ class SearchDatabaseTest(unittest.TestCase):
 
     def setUp(self) -> None:
         import psycopg
-        from loader import SCHEMA_FILE
+        from rag.loader import SCHEMA_FILE
         self.conn = psycopg.connect(os.environ["RAG_TEST_DSN"], autocommit=True)
         self.conn.execute(f"DROP SCHEMA IF EXISTS {self.SCHEMA} CASCADE")
         self.conn.execute(f"CREATE SCHEMA {self.SCHEMA}")
@@ -147,8 +147,8 @@ class SearchDatabaseTest(unittest.TestCase):
 
     def load_run(self, name: str, texts: list[str], vectors: list[list[float]],
                  digest: str = "sha256:aaa") -> str:
-        from loader import LoadInput, file_sha256, load
-        from test_loader import RUN, make_chunks, make_embeddings
+        from rag.loader import LoadInput, file_sha256, load
+        from tests.test_loader import RUN, make_chunks, make_embeddings
         chunks = make_chunks()[:len(texts)]
         for c, text in zip(chunks, texts):
             c["text"] = text

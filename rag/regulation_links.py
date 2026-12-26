@@ -1,9 +1,9 @@
 """규정 문서용 연결 층. chunks.jsonl에 조·항 주소(address), 참조(references),
 정의 용어(defines, term_uses)를 붙이고, embedding_text의 법령 약칭을 원래 이름으로 바꾼다.
 
-python regulation_links.py data/chunks/Guideline.chunks.jsonl
-python regulation_links.py data/chunks              # 폴더 안의 *.chunks.jsonl
-python regulation_links.py data/chunks -o data/linked
+python -m rag.regulation_links data/chunks/Guideline.chunks.jsonl
+python -m rag.regulation_links data/chunks              # 폴더 안의 *.chunks.jsonl
+python -m rag.regulation_links data/chunks -o data/linked
 
 chunker.py의 범용 결과를 읽어 규정 문서 패턴(제N조, 부칙, 별표, ①)만 해석한다.
 이 단계를 건너뛰어도 청크는 그대로 쓸 수 있다. 출력 위치를 주지 않으면 입력 파일을 갱신한다.
@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from chunker import embedding_text
+from rag.chunker import embedding_text
 
 ARTICLE = re.compile(r"^제\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
 SUPPLEMENT = re.compile(r"^부\s*칙\s*(.*)$")

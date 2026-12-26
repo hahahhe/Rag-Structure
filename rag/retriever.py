@@ -1,9 +1,9 @@
 """질문 임베딩 + pgvector 후보 검색.
 
-python retriever.py "안전관리 중점기관은 어떻게 지정하나요?" -k 20
-python retriever.py "…" --instruction regulation
-python retriever.py "…" --instruction general regulation none     # 지시문별 순위 비교
-python retriever.py "…" --instruction-text "Given a ..., retrieve ..."
+python -m rag.retriever "안전관리 중점기관은 어떻게 지정하나요?" -k 20
+python -m rag.retriever "…" --instruction regulation
+python -m rag.retriever "…" --instruction general regulation none     # 지시문별 순위 비교
+python -m rag.retriever "…" --instruction-text "Given a ..., retrieve ..."
 
 - 문서와 같은 임베딩 모델·차원을 쓴다. 질문에만 지시문을 붙인다(Qwen3-Embedding 권장 방식).
 - 지시문은 Qwen 권장대로 영어로 쓴다. 질문은 한국어 그대로 둔다.
@@ -19,9 +19,9 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from embedder import (INPUT_FORMAT, EmbedFn, ModelInfo, ollama_embedder, ollama_model_info,
+from rag.embedder import (INPUT_FORMAT, EmbedFn, ModelInfo, ollama_embedder, ollama_model_info,
                       validate_batch)
-from loader import DEFAULT_DSN, vector_literal
+from rag.loader import DEFAULT_DSN, vector_literal
 
 # 질문 입력을 만드는 규칙이 바뀌면 올린다. 문서 쪽 embedder.INPUT_FORMAT과 같은 역할.
 QUERY_FORMAT = "instruct-query:v1"

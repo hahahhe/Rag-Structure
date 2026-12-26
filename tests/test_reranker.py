@@ -2,10 +2,10 @@ import math
 import os
 import unittest
 
-from embedder import ModelInfo
-from reranker import (DEFAULT_RERANK_INSTRUCTION, QwenReranker, build_rerank_content, check_scores,
+from rag.embedder import ModelInfo
+from rag.reranker import (DEFAULT_RERANK_INSTRUCTION, QwenReranker, build_rerank_content, check_scores,
                       rerank)
-from retriever import Candidate, QueryEmbedding, SearchResult
+from rag.retriever import Candidate, QueryEmbedding, SearchResult
 
 
 def candidate(rank: int, text: str) -> Candidate:

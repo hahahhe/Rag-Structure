@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from clean_blocks import build_blocks, load_run, parse_digest
+from rag.clean_blocks import build_blocks, load_run, parse_digest
 
 DOC: dict = {
     "origin": {"filename": "demo.docx"},

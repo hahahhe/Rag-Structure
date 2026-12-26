@@ -1,7 +1,7 @@
 """Reranker 재정렬 (3단계): 후보 K개를 질문과 한 쌍씩 읽혀 다시 순위를 매긴다.
 
-python reranker.py "더위나 추위가 심하면 작업을 멈출 수 있나요?" -k 20 -n 5
-python reranker.py "…" --instruction regulation
+python -m rag.reranker "더위나 추위가 심하면 작업을 멈출 수 있나요?" -k 20 -n 5
+python -m rag.reranker "…" --instruction regulation
 
 - 모델: Qwen3-Reranker-0.6B. 점수를 바로 내는 분류 모델이 아니라 "yes"/"no"로만 답하도록
   지시받은 언어 모델이다. 마지막 위치의 yes/no 확률만 비교해 점수 = P(yes) / (P(yes) + P(no)).
@@ -20,9 +20,9 @@ from typing import TYPE_CHECKING, Protocol
 
 import psycopg
 
-from embedder import ollama_embedder, ollama_model_info
-from loader import DEFAULT_DSN
-from retriever import (DEFAULT_INSTRUCTION, INSTRUCTIONS, Candidate, SearchResult, candidate_label,
+from rag.embedder import ollama_embedder, ollama_model_info
+from rag.loader import DEFAULT_DSN
+from rag.retriever import (DEFAULT_INSTRUCTION, INSTRUCTIONS, Candidate, SearchResult, candidate_label,
                        fit, resolve_instruction, retrieve)
 
 if TYPE_CHECKING:  # torch·transformers는 모델을 실제로 쓸 때만 불러온다(테스트가 가벼워지도록)

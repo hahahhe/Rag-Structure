@@ -1,8 +1,8 @@
 """
 chunks.jsonl -> embeddings.jsonl (청크의 embedding_text를 Ollama로 임베딩)
 
-python embedder.py data/chunks/Guideline.chunks.jsonl
-python embedder.py data/chunks -o data/embeddings --batch-size 16
+python -m rag.embedder data/chunks/Guideline.chunks.jsonl
+python -m rag.embedder data/chunks -o data/embeddings --batch-size 16
 
 - 문서 쪽 입력에는 지시문을 붙이지 않고 질의 지시문은 검색 실험에서 정한다.
 - truncate=false로 호출: 모델 한도를 넘는 입력은 잘리지 않고 오류가 된다.

@@ -4,11 +4,11 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from answer import (DEFAULT_OPTIONS, NO_ANSWER, PROMPT_OVERHEAD, SYSTEM_PROMPT, ChatModel, ChatResult,
+from rag.answer import (DEFAULT_OPTIONS, NO_ANSWER, PROMPT_OVERHEAD, SYSTEM_PROMPT, ChatModel, ChatResult,
                     append_jsonl, build_messages, check_citations, check_prompt_budget, generate_answer,
                     record_row)
-from context import build_context
-from test_context import candidate, rerank_result
+from rag.context import build_context
+from tests.test_context import candidate, rerank_result
 
 MODEL = ChatModel("fake-llm", "sha256:bbb", "0.0.0")
 

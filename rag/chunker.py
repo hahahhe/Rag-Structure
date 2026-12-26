@@ -1,7 +1,7 @@
 """blocks.jsonl -> chunks.jsonl. 제목과 강조를 기준으로 나누는 구조 청킹.
 
-python chunker.py data/cleaned/Guideline.blocks.jsonl
-python chunker.py data/cleaned -o data/chunks --max-tokens 512
+python -m rag.chunker data/cleaned/Guideline.blocks.jsonl
+python -m rag.chunker data/cleaned -o data/chunks --max-tokens 512
 
 토큰 수는 Ollama 임베딩 모델이 실제로 읽은 토큰 수(prompt_eval_count)로 계산한다.
 """

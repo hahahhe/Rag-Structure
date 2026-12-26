@@ -1,9 +1,9 @@
 import unittest
 
-from context import Context, build_context, format_source, heading
-from embedder import ModelInfo
-from reranker import RerankedCandidate, RerankResult
-from retriever import Candidate, QueryEmbedding, SearchResult
+from rag.context import Context, build_context, format_source, heading
+from rag.embedder import ModelInfo
+from rag.reranker import RerankedCandidate, RerankResult
+from rag.retriever import Candidate, QueryEmbedding, SearchResult
 
 
 def candidate(order: int, text: str, tokens: int, path: list[str] | None = None,

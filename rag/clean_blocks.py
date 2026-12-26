@@ -1,7 +1,7 @@
 """Docling JSON -> UTF-8 JSONL. Python 3.10+, 외부 패키지 불필요.
 
-python clean_blocks.py data/parsed/Guideline.json
-python clean_blocks.py data/parsed -o data/cleaned --runs-dir data/runs
+python -m rag.clean_blocks data/parsed/Guideline.json
+python -m rag.clean_blocks data/parsed -o data/cleaned --runs-dir data/runs
 원본 JSON 보관. source_ref는 해당 JSON 내의 위치.
 
 document_id는 원본 파일의 SHA-256으로, document_parser.py의 실행 기록(<문서>.run.json)에서 읽는다.

@@ -1,8 +1,8 @@
 """답변 생성 (5·6단계): 근거 묶음과 질문을 Qwen3.5에 넘겨 [번호]가 붙은 답변을 받고 인용을 확인한다.
 
-python answer.py "날씨가 너무 덥거나 추우면 현장 근로자가 일을 멈추고 쉴 수 있나요?"
-python answer.py "…" --show-context        # 근거 묶음도 출력
-python answer.py "…" --no-save             # 실행 기록을 남기지 않음
+python -m rag.answer "날씨가 너무 덥거나 추우면 현장 근로자가 일을 멈추고 쉴 수 있나요?"
+python -m rag.answer "…" --show-context        # 근거 묶음도 출력
+python -m rag.answer "…" --no-save             # 실행 기록을 남기지 않음
 
 - thinking은 끈다(think: false). 같은 근거에는 같은 답이 나오도록 temperature 0, seed 0으로 고정한다.
 - 근거에 답이 없으면 고정 문구 NO_ANSWER로 답하게 해서 코드로 가려낸다.
@@ -24,11 +24,11 @@ from typing import Any, Callable
 
 import psycopg
 
-from context import CONTEXT_FORMAT, DEFAULT_BUDGET, Context, build_context
-from embedder import INPUT_FORMAT, _request, input_hash, ollama_embedder, ollama_model_info
-from loader import DEFAULT_DSN
-from reranker import MODEL_NAME, RERANK_FORMAT, QwenReranker, RerankResult, rerank
-from retriever import (DEFAULT_INSTRUCTION, INSTRUCTIONS, QUERY_FORMAT, candidate_label,
+from rag.context import CONTEXT_FORMAT, DEFAULT_BUDGET, Context, build_context
+from rag.embedder import INPUT_FORMAT, _request, input_hash, ollama_embedder, ollama_model_info
+from rag.loader import DEFAULT_DSN
+from rag.reranker import MODEL_NAME, RERANK_FORMAT, QwenReranker, RerankResult, rerank
+from rag.retriever import (DEFAULT_INSTRUCTION, INSTRUCTIONS, QUERY_FORMAT, candidate_label,
                        resolve_instruction, retrieve)
 
 DEFAULT_GENERATOR = "qwen3.5:9b-q4_K_M"

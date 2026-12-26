@@ -9,8 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from embedder import INPUT_FORMAT, input_hash
-from loader import SCHEMA_FILE, LoadInput, check_input, file_sha256, link_rows, load, vector_literal
+from rag.embedder import INPUT_FORMAT, input_hash
+from rag.loader import SCHEMA_FILE, LoadInput, check_input, file_sha256, link_rows, load, vector_literal
 
 RUN = {"source_file": "data/Doc.docx", "source_sha256": "doc", "source_bytes": 10, "parse_id": "p"}
 

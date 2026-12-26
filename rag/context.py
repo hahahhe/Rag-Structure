@@ -1,7 +1,7 @@
 """근거 구성 (4단계): Reranker 상위 N개를 생성 모델에 넣을 근거 묶음과 번호표로 만든다.
 
-python context.py "날씨가 너무 덥거나 추우면 현장 근로자가 일을 멈추고 쉴 수 있나요?"
-python context.py "…" -n 5 --budget 4000
+python -m rag.context "날씨가 너무 덥거나 추우면 현장 근로자가 일을 멈추고 쉴 수 있나요?"
+python -m rag.context "…" -n 5 --budget 4000
 
 - 본문은 원문 text를 쓴다. 답변에 인용되는 문장이 문서에 실제로 있는 문장이어야 원문에서 확인할 수 있다.
   제목 경로는 본문이 아니라 각 근거의 머리줄에 둔다.
@@ -17,10 +17,10 @@ from typing import Any
 
 import psycopg
 
-from embedder import ollama_embedder, ollama_model_info
-from loader import DEFAULT_DSN
-from reranker import MODEL_NAME, QwenReranker, RerankedCandidate, RerankResult, rerank
-from retriever import (DEFAULT_INSTRUCTION, INSTRUCTIONS, Candidate, candidate_label, fit,
+from rag.embedder import ollama_embedder, ollama_model_info
+from rag.loader import DEFAULT_DSN
+from rag.reranker import MODEL_NAME, QwenReranker, RerankedCandidate, RerankResult, rerank
+from rag.retriever import (DEFAULT_INSTRUCTION, INSTRUCTIONS, Candidate, candidate_label, fit,
                        resolve_instruction, retrieve)
 
 # 근거 묶음을 만드는 규칙이 바뀌면 올린다. 답변 기록에서 어떤 형식의 근거를 봤는지 구별하기 위해.

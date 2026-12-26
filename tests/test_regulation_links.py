@@ -1,7 +1,7 @@
 """python -m unittest test_regulation_links"""
 import unittest
 
-from regulation_links import (annotate, build_address, find_definitions, find_paragraphs, parse_article,
+from rag.regulation_links import (annotate, build_address, find_definitions, find_paragraphs, parse_article,
                               parse_scope, parse_supplement)
 
 

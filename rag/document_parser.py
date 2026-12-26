@@ -10,7 +10,7 @@ from pathlib import Path
 from docling.document_converter import DocumentConverter
 from docling_core.types.doc import DocItemLabel
 
-from clean_blocks import parse_digest
+from rag.clean_blocks import parse_digest
 
 
 # 1. 경로 설정
