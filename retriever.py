@@ -111,6 +111,7 @@ class Candidate:
     section_path: list[str]
     text: str                       # 원문: 근거 구성·답변 생성용
     embedding_text: str             # 제목 경로 + 약칭 치환 본문: Reranker 입력용
+    token_count: int                # embedding_text의 임베딩 토크나이저 토큰 수: 근거 예산 어림값
     source: dict[str, Any]          # 원문 위치(block_ids, ranges)
     regulation: dict[str, Any] | None  # address, references, defines, term_uses
 
@@ -144,7 +145,8 @@ WITH latest AS (                    -- 문서마다 가장 최근에 ready가 �
       AND e.input_format = %(input_format)s
 )
 SELECT s.distance, s.document_id, count(*) OVER () AS searched,
-       c.run_id, c.chunk_id, c.ord, c.section_path, c.text, c.embedding_text, c.source, c.regulation
+       c.run_id, c.chunk_id, c.ord, c.section_path, c.text, c.embedding_text, c.token_count,
+       c.source, c.regulation
 FROM scored s
 JOIN chunks c USING (run_id, chunk_id)
 ORDER BY s.distance, c.run_id, c.ord   -- 점수가 같으면 문서 순서
@@ -156,7 +158,8 @@ def to_candidate(rank: int, row: dict[str, Any]) -> Candidate:
     return Candidate(rank=rank, similarity=round(1.0 - float(row["distance"]), 6),
                      run_id=row["run_id"], chunk_id=row["chunk_id"], document_id=row["document_id"],
                      order=row["ord"], section_path=list(row["section_path"]), text=row["text"],
-                     embedding_text=row["embedding_text"], source=row["source"],
+                     embedding_text=row["embedding_text"], token_count=row["token_count"],
+                     source=row["source"],
                      regulation=row["regulation"])
 
 

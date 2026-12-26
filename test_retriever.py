@@ -90,7 +90,7 @@ class DocumentEmbeddingsTest(unittest.TestCase):
 
 
 def candidate(regulation: dict | None, path: list[str] | None = None) -> Candidate:
-    return Candidate(1, 0.9, "r", "p:c0000", "d", 0, path or [], "t", "t", {}, regulation)
+    return Candidate(1, 0.9, "r", "p:c0000", "d", 0, path or [], "t", "t", 1, {}, regulation)
 
 
 class LabelTest(unittest.TestCase):
@@ -116,7 +116,7 @@ class LabelTest(unittest.TestCase):
 class ToCandidateTest(unittest.TestCase):
     def test_similarity_from_distance(self) -> None:
         row = {"distance": 0.25, "run_id": "r", "chunk_id": "c", "document_id": "d", "ord": 3,
-               "section_path": ("A",), "text": "t", "embedding_text": "A\nt", "source": {},
+               "section_path": ("A",), "text": "t", "embedding_text": "A\nt", "token_count": 2, "source": {},
                "regulation": None}
         c = to_candidate(2, row)
         self.assertEqual((c.rank, c.similarity, c.order, c.section_path), (2, 0.75, 3, ["A"]))

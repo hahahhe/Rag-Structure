@@ -11,7 +11,7 @@ from retriever import Candidate, QueryEmbedding, SearchResult
 def candidate(rank: int, text: str) -> Candidate:
     return Candidate(rank=rank, similarity=1.0 - rank / 100, run_id="r", chunk_id=f"c{rank}",
                      document_id="d", order=rank, section_path=["A"], text=text,
-                     embedding_text=f"A\n{text}", source={}, regulation=None)
+                     embedding_text=f"A\n{text}", token_count=1, source={}, regulation=None)
 
 
 def search_result(texts: list[str], instruction: str | None = "Do X") -> SearchResult:

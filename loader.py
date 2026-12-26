@@ -5,8 +5,7 @@ python loader.py data/chunks --dsn "host=127.0.0.1 port=5433 dbname=rag user=rag
 
 - 비밀번호는 PGPASSWORD 환경변수나 pgpass.conf로 받는다. 코드와 명령줄에 남기지 않는다.
 - 한 파일을 트랜잭션 하나로 적재한다. 검증에 실패하면 전부 되돌려 일부만 들어간 상태가 남지 않는다.
-- run_id는 청크 파일 내용의 SHA-256이다. 같은 파일을 다시 적재하면 청크와 연결은 건너뛰고,
-  아직 없는 모델의 벡터만 추가한다.
+- run_id는 청크 파일 내용의 SHA-256이다. 같은 파일을 다시 적재하면 청크와 연결은 건너뛰고, 아직 없는 모델의 벡터만 추가한다.
 """
 import argparse
 import hashlib
